@@ -3,6 +3,8 @@
 Windows-style window snapping for Hyprland, packaged as an
 [Omarchy shell plugin](https://github.com/basecamp/omarchy).
 
+![Window Snap demo — drag to an edge for halves and quarters, drag to the top for the snap-layout picker](docs/demo.gif)
+
 - **Super + drag** a window to the left / right edge → outline preview → release to snap it to that half.
 - Drag into a **corner** → snaps to that quarter.
 - Drag to the **top edge** → a snap-layout picker card appears (halves, ⅔+⅓, ⅓+⅔, thirds, quad, maximize). Hover a cell to preview, release on it to snap.
@@ -64,6 +66,8 @@ Files:
 | `SnapModel.js` | Pure geometry: work area, zones, picker layout, event parsing |
 | `tests/snap-model.test.mjs` | Unit tests for the model (`node tests/snap-model.test.mjs`) |
 | `tests/live.py` | End-to-end test against a running Hyprland + disposable `foot` window |
+| `preview.png` | Marketplace card image |
+| `docs/demo.gif`, `docs/demo.mp4` | The demo above (MP4 is the same clip at higher quality) |
 
 ## IPC
 

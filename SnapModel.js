@@ -74,10 +74,12 @@ var LAYOUTS = [
 ]
 
 function pickerCells(box) {
-  var pad = 10, gap = 10
+  var pad = Math.max(10, Math.round(box.height * 0.10))
+  var gap = Math.max(8, Math.round(box.width * 0.016))
   var n = LAYOUTS.length
   var thumbW = Math.floor((box.width - pad * 2 - gap * (n - 1)) / n)
   var thumbH = box.height - pad * 2
+  var inset = Math.max(2, Math.round(thumbH * 0.03))
   var cells = []
   for (var i = 0; i < n; i++) {
     var tx = box.x + pad + i * (thumbW + gap), ty = box.y + pad
@@ -86,8 +88,7 @@ function pickerCells(box) {
     for (var j = 0; j < zones.length; j++) {
       var r = snapRect(mini, zones[j])
       if (!r) continue
-      // 2px inset so adjacent cells read as separate tiles.
-      cells.push({ zone: zones[j], layout: i, x: r.x + 2, y: r.y + 2, width: Math.max(1, r.width - 4), height: Math.max(1, r.height - 4) })
+      cells.push({ zone: zones[j], layout: i, x: r.x + inset, y: r.y + inset, width: Math.max(1, r.width - inset * 2), height: Math.max(1, r.height - inset * 2) })
     }
   }
   return cells

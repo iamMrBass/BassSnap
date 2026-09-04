@@ -89,13 +89,14 @@ hy("dispatch", f'hl.dsp.cursor.move({{ x = {area[0] + area[2]//2}, y = {area[1] 
 time.sleep(0.25)
 st = json.loads(ipc("state"))
 ok &= expect("cursor at top -> picker opens", st["picker"])
-# picker box: centered, 620x150, 8px below top. Third layout is index 2 -> its
-# first cell (left-third). Cell geometry mirrors SnapModel.pickerCells.
-bx = area[0] + (area[2] - 620) // 2; by = area[1] + 8
-pad, gap, n = 10, 10, 6
-tw = (620 - pad*2 - gap*(n-1)) // n; th = 150 - pad*2
-tx = bx + pad + 2*(tw + gap); ty = by + pad
-cx = tx + 2 + (tw//3 - 4)//2; cy = ty + th//2
+# Ask the plugin for its picker box, then SnapModel for the cell centers, so
+# the test can never drift from the real geometry.
+pk = json.loads(ipc("picker"))
+here = __import__("os").path.dirname(__import__("os").path.abspath(__file__))
+cells = json.loads(subprocess.run(["node", f"{here}/picker-cells.mjs", *map(str, [*area, pk["width"], pk["height"], pk["top"]])],
+                                  capture_output=True, text=True).stdout)["cells"]
+lt = next(k for k in cells if k["zone"] == "left-third")
+cx, cy = lt["cx"], lt["cy"]
 hy("dispatch", f'hl.dsp.cursor.move({{ x = {cx}, y = {cy} }})')
 time.sleep(0.25)
 st = json.loads(ipc("state"))
