@@ -73,9 +73,24 @@ omarchy shell mrbass.window-snap restore
 omarchy shell mrbass.window-snap state
 ```
 
+## Uninstall
+
+```bash
+omarchy plugin remove mrbass.window-snap
+```
+
+Then delete the Window Snap block from `~/.config/hypr/bindings.lua` (and the
+optional `general.snap` block from `looknfeel.lua` if you added it). The plugin
+never edits your Hyprland config itself — the bindings above are yours to add
+and remove.
+
 ## Requirements
 
 Hyprland ≥ 0.56 (Lua dispatchers), Omarchy with `omarchy-shell`, `socat`, `setpriv`.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
 
 ## Notes
 
