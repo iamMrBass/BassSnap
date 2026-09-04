@@ -1,0 +1,447 @@
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import Quickshell.Wayland
+import qs.Commons
+import "SnapModel.js" as Snap
+
+// Window Snap service. Runs for the whole session inside omarchy-shell.
+//
+// Flow:
+//   SUPER + LMB press  -> Hyprland emits custom>>window-snap,drag-start
+//   (Omarchy's own bind on the same chord does the actual drag)
+//   ... cursor polled at ~60Hz, an outline follows the candidate zone,
+//       the layout picker appears when you hover the top edge ...
+//   SUPER + LMB release -> custom>>window-snap,drag-end -> we snap.
+//
+// State is kept only for the window that was under the pointer when the
+// drag started, so a focus change mid-drag can't retarget the snap.
+Item {
+  id: root
+
+  property var shell: null
+  property var manifest: null
+
+  // ---------------------------------------------------------------- config
+  property int edgeThreshold: 32          // px from work-area edge to arm a zone
+  property int pollMs: 16                 // cursor poll while dragging
+  property int pickerWidth: 620
+  property int pickerHeight: 150
+  property int pickerTopMargin: 8
+
+  // ---------------------------------------------------------------- state
+  property bool dragging: false
+  property string dragAddress: ""
+  property var dragWindow: null           // hyprctl client JSON at drag start
+  property var monitors: []               // hyprctl -j monitors
+  property var area: null                 // work area of the monitor under cursor
+  property string screenName: ""          // monitor name the overlay draws on
+  property real cursorX: 0
+  property real cursorY: 0
+  property string hoverZone: ""           // zone under cursor ("" = none)
+  property bool pickerOpen: false
+  property string pickerZone: ""          // zone under cursor inside the picker
+  property var pickerCells: []
+  property var previewRect: null          // logical global rect to outline
+  readonly property bool overlayVisible: dragging && (previewRect !== null || pickerOpen)
+
+  // Original geometry per address so `restore` can undo a snap.
+  property var saved: ({})
+
+  // ---------------------------------------------------------------- hyprctl
+  // Queries go through the request socket via a short-lived process; each
+  // is fire-and-collect so a slow answer never blocks the shell.
+  function hyprJson(cmd, onDone) {
+    var p = queryPool.shift()
+    if (!p) {
+      p = queryComponent.createObject(root)
+    }
+    p.onDone = onDone
+    p.command = ["hyprctl", "-j", cmd]
+    p.running = true
+  }
+
+  property var queryPool: []
+  Component {
+    id: queryComponent
+    Process {
+      id: q
+      property var onDone: null
+      stdout: StdioCollector { id: col; waitForEnd: true }
+      onExited: {
+        var cb = q.onDone
+        q.onDone = null
+        root.queryPool.push(q)
+        var parsed = null
+        try { parsed = JSON.parse(col.text || "null") } catch (e) { parsed = null }
+        if (cb) cb(parsed)
+      }
+    }
+  }
+
+  // Batches are serialised through one Process so a snap can't race the one
+  // before it, and nothing is destroyed from inside its own signal handler.
+  property var dispatchQueue: []
+
+  function dispatch(lua) {
+    dispatchQueue.push(lua)
+    pumpDispatch()
+  }
+
+  function pumpDispatch() {
+    if (dispatcher.running || dispatchQueue.length === 0) return
+    dispatcher.command = ["hyprctl", "--batch", dispatchQueue.shift()]
+    dispatcher.running = true
+  }
+
+  Process {
+    id: dispatcher
+    stdout: StdioCollector { waitForEnd: true }
+    onExited: root.pumpDispatch()
+  }
+
+  // ------------------------------------------------------------- geometry
+  function monitorAt(x, y) {
+    for (var i = 0; i < monitors.length; i++) {
+      var m = monitors[i]
+      var s = Number(m.scale) > 0 ? Number(m.scale) : 1
+      var w = m.width / s, h = m.height / s
+      if (x >= m.x && x < m.x + w && y >= m.y && y < m.y + h) return m
+    }
+    return monitors.length ? monitors[0] : null
+  }
+
+  function pickerBox() {
+    if (!area) return null
+    return {
+      x: area.x + Math.round((area.width - pickerWidth) / 2),
+      y: area.y + pickerTopMargin,
+      width: pickerWidth,
+      height: pickerHeight
+    }
+  }
+
+  // ---------------------------------------------------------------- drag
+  function beginDrag() {
+    if (dragging) return
+    // A new gesture supersedes any settle/verify retry left over from the
+    // previous one; otherwise a stale reapply can land on top of this drag.
+    // The generation bump also disarms any verify callback already in flight.
+    settle.stop()
+    verify.stop()
+    settle.generation += 1
+    hyprJson("cursorpos", function(cur) {
+      if (!cur) return
+      hyprJson("monitors", function(mons) {
+        if (!Array.isArray(mons)) return
+        root.monitors = mons
+        // Hyprland raw-focuses the grabbed window when its own drag bind fires
+        // on the same press, so the active window IS the one being dragged.
+        // Don't hit-test the client list: overlapping floating windows make
+        // that guess wrong.
+        root.hyprJson("activewindow", function(hit) {
+          if (!hit || !hit.address) return
+          root.dragWindow = hit
+          root.dragAddress = String(hit.address)
+          root.cursorX = cur.x
+          root.cursorY = cur.y
+          root.dragging = true
+          root.hoverZone = ""
+          root.previewRect = null
+          root.pickerOpen = false
+          poll.start()
+        })
+      })
+    })
+  }
+
+  function tick() {
+    if (!dragging) return
+    hyprJson("cursorpos", function(cur) {
+      if (!cur || !root.dragging) return
+      root.cursorX = cur.x
+      root.cursorY = cur.y
+      var mon = root.monitorAt(cur.x, cur.y)
+      if (!mon) return
+      root.screenName = String(mon.name || "")
+      root.area = Snap.workArea(mon)
+      if (!root.area) return
+
+      // Picker takes priority while the pointer is inside it.
+      var box = root.pickerBox()
+      if (root.pickerOpen && box) {
+        var cells = Snap.pickerCells(box)
+        root.pickerCells = cells
+        var z = Snap.pickerHit(cells, cur.x, cur.y)
+        root.pickerZone = z || ""
+        var insideBox = cur.x >= box.x && cur.x < box.x + box.width && cur.y >= box.y && cur.y < box.y + box.height
+        if (insideBox) {
+          root.previewRect = z ? Snap.snapRect(root.area, z) : null
+          root.hoverZone = z || ""
+          return
+        }
+        // Leaving the picker downward closes it; staying near the top keeps it.
+        if (cur.y > box.y + box.height + 48) root.pickerOpen = false
+      }
+
+      var zone = Snap.zoneFromCursor(root.area, cur.x, cur.y, root.edgeThreshold)
+      if (zone === "top") {
+        root.pickerOpen = true
+        root.pickerCells = Snap.pickerCells(root.pickerBox())
+        root.hoverZone = "maximize"
+        root.previewRect = Snap.snapRect(root.area, "maximize")
+        return
+      }
+      root.hoverZone = zone || ""
+      root.previewRect = zone ? Snap.snapRect(root.area, zone) : null
+    })
+  }
+
+  function endDrag() {
+    if (!dragging) return
+    poll.stop()
+    var zone = pickerOpen && pickerZone ? pickerZone : hoverZone
+    var addr = dragAddress
+    var original = dragWindow
+    var a = area
+    root.log("release zone=" + zone + " picker=" + pickerOpen + " pickerZone=" + pickerZone + " hover=" + hoverZone + " addr=" + addr)
+    dragging = false
+    pickerOpen = false
+    previewRect = null
+    hoverZone = ""
+    pickerZone = ""
+    if (!zone || !addr || !a) return
+    // Hyprland's own drag-end runs on the same button release and re-places
+    // the window (floats a tiled one at the cursor). Apply after that has
+    // landed, otherwise its drop overwrites ours. Retry once in case the
+    // compositor's release lands later than ours.
+    settle.zone = zone
+    settle.addr = addr
+    settle.original = original
+    settle.area = a
+    settle.attempts = 0
+    settle.generation += 1
+    settle.restart()
+  }
+
+  Timer {
+    id: settle
+    interval: 60
+    property string zone: ""
+    property string addr: ""
+    property var original: null
+    property var area: null
+    property int attempts: 0
+    property int generation: 0
+    onTriggered: {
+      root.area = settle.area
+      root.applySnap(settle.addr, settle.zone, settle.original)
+      settle.attempts += 1
+      // Verify: if the window didn't land, apply once more a beat later.
+      verify.restart()
+    }
+  }
+
+  Timer {
+    id: verify
+    interval: 120
+    onTriggered: {
+      var r = Snap.snapRect(settle.area, settle.zone)
+      if (!r) return
+      var gen = settle.generation
+      root.hyprJson("clients", function(clients) {
+        if (gen !== settle.generation) return   // superseded by a newer gesture
+        if (!Array.isArray(clients)) return
+        for (var i = 0; i < clients.length; i++) {
+          var c = clients[i]
+          if (String(c.address) !== settle.addr) continue
+          var ok = c.floating && Math.abs(c.at[0] - r.x) <= 3 && Math.abs(c.at[1] - r.y) <= 3
+            && Math.abs(c.size[0] - r.width) <= 3 && Math.abs(c.size[1] - r.height) <= 3
+          if (!ok && settle.attempts < 3) {
+            root.log("reapplying " + settle.zone + " (attempt " + (settle.attempts + 1) + ") got", JSON.stringify([c.at, c.size, c.floating]))
+            settle.restart()
+          }
+          return
+        }
+      })
+    }
+  }
+
+  Timer { id: poll; interval: root.pollMs; repeat: true; onTriggered: root.tick() }
+
+  // ---------------------------------------------------------------- apply
+  function remember(addr, win) {
+    if (!win || saved[addr]) return
+    var next = ({})
+    for (var k in saved) next[k] = saved[k]
+    next[addr] = { floating: !!win.floating, at: win.at, size: win.size }
+    saved = next
+  }
+
+  function applySnap(addr, zone, original) {
+    if (!area) { root.log("applySnap no area"); return }
+    var r = Snap.snapRect(area, zone)
+    if (!r) { root.log("applySnap bad zone " + zone); return }
+    root.log("apply " + zone + " -> " + JSON.stringify(r) + " on " + addr)
+    remember(addr, original)
+    var w = '"address:0x' + addr.replace(/^0x/, "") + '"'
+    dispatch(
+      'dispatch hl.dsp.window.float({ action = "enable", window = ' + w + ' }); ' +
+      'dispatch hl.dsp.window.resize({ x = ' + r.width + ', y = ' + r.height + ', window = ' + w + ' }); ' +
+      'dispatch hl.dsp.window.move({ x = ' + r.x + ', y = ' + r.y + ', window = ' + w + ' }); ' +
+      'dispatch hl.dsp.focus({ window = ' + w + ' })'
+    )
+  }
+
+  function snapActive(zone) {
+    hyprJson("activewindow", function(win) {
+      if (!win || !win.address) return
+      hyprJson("monitors", function(mons) {
+        if (!Array.isArray(mons)) return
+        root.monitors = mons
+        var mon = null
+        for (var i = 0; i < mons.length; i++) if (mons[i].id === win.monitor) mon = mons[i]
+        if (!mon) return
+        root.area = Snap.workArea(mon)
+        root.applySnap(String(win.address), zone, win)
+      })
+    })
+  }
+
+  function restoreActive() {
+    hyprJson("activewindow", function(win) {
+      if (!win || !win.address) return
+      var addr = String(win.address)
+      var s = root.saved[addr]
+      if (!s) return
+      var w = '"address:0x' + addr.replace(/^0x/, "") + '"'
+      if (s.floating) {
+        root.dispatch(
+          'dispatch hl.dsp.window.float({ action = "enable", window = ' + w + ' }); ' +
+          'dispatch hl.dsp.window.resize({ x = ' + s.size[0] + ', y = ' + s.size[1] + ', window = ' + w + ' }); ' +
+          'dispatch hl.dsp.window.move({ x = ' + s.at[0] + ', y = ' + s.at[1] + ', window = ' + w + ' })'
+        )
+      } else {
+        root.dispatch('dispatch hl.dsp.window.float({ action = "disable", window = ' + w + ' })')
+      }
+      var next = ({})
+      for (var k in root.saved) if (k !== addr) next[k] = root.saved[k]
+      root.saved = next
+    })
+  }
+
+  // ------------------------------------------------------------ socket2
+  // socat line-buffered on a unix socket; setpriv pdeathsig so the reader
+  // dies with the shell instead of lingering across restarts.
+  Process {
+    id: events
+    command: ["setpriv", "--pdeathsig", "TERM", "socat", "-u",
+      "UNIX-CONNECT:" + Quickshell.env("XDG_RUNTIME_DIR") + "/hypr/" + Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") + "/.socket2.sock",
+      "STDOUT"]
+    running: true
+    stdout: SplitParser {
+      onRead: function(line) {
+        var ev = Snap.parseEvent(line)
+        if (!ev) return
+        if (ev.name === "custom") {
+          if (ev.data === "window-snap,drag-start") root.beginDrag()
+          else if (ev.data === "window-snap,drag-end") root.endDrag()
+        } else if (ev.name === "closewindow" && root.dragging && ev.data === root.dragAddress.replace(/^0x/, "")) {
+          root.endDrag()
+        }
+      }
+    }
+    onExited: eventsRestart.restart()
+  }
+  Timer { id: eventsRestart; interval: 1000; onTriggered: events.running = true }
+
+  // ------------------------------------------------------------------ IPC
+  // `omarchy-shell shell call mrbass.window-snap <method> [arg]` lands here.
+  IpcHandler {
+    target: "mrbass.window-snap"
+    function snap(zone: string): string { root.snapActive(zone); return "ok" }
+    function restore(): string { root.restoreActive(); return "ok" }
+    function state(): string {
+      return JSON.stringify({ dragging: root.dragging, zone: root.hoverZone, picker: root.pickerOpen, saved: Object.keys(root.saved), trace: root.trace })
+    }
+    function ping(): string { return "ok" }
+  }
+  property var trace: []
+  function log(m) { trace.push(m); if (trace.length > 30) trace.shift(); trace = trace.slice() }
+
+  // -------------------------------------------------------------- overlay
+  // One transparent, click-through, full-screen surface per monitor. Only the
+  // one whose output is under the cursor draws; the others stay empty.
+  Variants {
+    model: Quickshell.screens
+    PanelWindow {
+      id: panel
+      required property var modelData
+      screen: modelData
+      readonly property bool mine: root.overlayVisible && String(modelData.name) === root.screenName
+      visible: mine
+      anchors { top: true; bottom: true; left: true; right: true }
+      color: "transparent"
+      exclusionMode: ExclusionMode.Ignore
+      WlrLayershell.namespace: "window-snap"
+      WlrLayershell.layer: WlrLayer.Overlay
+      WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+      mask: Region {}   // visual only — never intercept the drag
+
+      // Global logical coords -> this surface's local coords.
+      readonly property real ox: modelData.x
+      readonly property real oy: modelData.y
+
+      // Snap outline
+      Rectangle {
+        visible: panel.mine && root.previewRect !== null
+        x: root.previewRect ? root.previewRect.x - panel.ox + 4 : 0
+        y: root.previewRect ? root.previewRect.y - panel.oy + 4 : 0
+        width: root.previewRect ? root.previewRect.width - 8 : 0
+        height: root.previewRect ? root.previewRect.height - 8 : 0
+        radius: Style.cornerRadius
+        color: Util.alpha(Color.accent, 0.16)
+        border.color: Color.accent
+        border.width: 2
+        Behavior on x { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+        Behavior on y { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+        Behavior on width { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+        Behavior on height { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+      }
+
+      // Layout picker card
+      Rectangle {
+        id: card
+        visible: panel.mine && root.pickerOpen
+        readonly property var box: root.pickerBox()
+        x: box ? box.x - panel.ox : 0
+        y: box ? box.y - panel.oy : 0
+        width: box ? box.width : 0
+        height: box ? box.height : 0
+        radius: Style.cornerRadius
+        color: Util.alpha(Color.popups.background, 0.97)
+        border.color: Color.popups.border
+        border.width: 2
+        opacity: visible ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 120 } }
+
+        Repeater {
+          model: root.pickerCells
+          Rectangle {
+            required property var modelData
+            readonly property bool hot: root.pickerZone === modelData.zone
+            x: modelData.x - (card.box ? card.box.x : 0)
+            y: modelData.y - (card.box ? card.box.y : 0)
+            width: modelData.width
+            height: modelData.height
+            radius: Math.max(2, Style.cornerRadius / 2)
+            color: hot ? Color.accent : Util.alpha(Color.popups.text, 0.14)
+            border.color: hot ? Color.accent : Util.alpha(Color.popups.text, 0.35)
+            border.width: 1
+            Behavior on color { ColorAnimation { duration: 80 } }
+          }
+        }
+      }
+    }
+  }
+}

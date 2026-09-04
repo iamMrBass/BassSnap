@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Live verification of mrbass.window-snap against a disposable window."""
+import json, subprocess, sys, time
+
+def hy(*a):
+    return subprocess.run(["hyprctl", *a], capture_output=True, text=True).stdout
+
+def j(cmd):
+    return json.loads(hy("-j", cmd))
+
+def win(addr):
+    return next((c for c in j("clients") if c["address"] == addr), None)
+
+def geom(addr):
+    c = win(addr)
+    return (c["at"][0], c["at"][1], c["size"][0], c["size"][1], c["floating"]) if c else None
+
+def ipc(*a):
+    return subprocess.run(["omarchy", "shell", "mrbass.window-snap", *a], capture_output=True, text=True).stdout.strip()
+
+def focus(addr):
+    # A real SUPER+click raw-focuses the grabbed window before the bind fires.
+    hy("dispatch", f'hl.dsp.focus({{ window = "address:{addr}" }})')
+    time.sleep(0.15)
+
+def reset(addr):
+    hy("dispatch", f'hl.dsp.window.float({{ action = "disable", window = "address:{addr}" }})')
+    time.sleep(0.3)
+
+probe = next(c for c in j("clients") if c["title"] == "SnapProbe")
+addr = probe["address"]
+reset(addr)
+ipc("restore")
+time.sleep(0.2)
+mon = next(m for m in j("monitors") if m["id"] == probe["monitor"])
+L, T, R, B = mon["reserved"]
+area = (mon["x"] + L, mon["y"] + T, mon["width"] - L - R, mon["height"] - T - B)
+print("probe", addr, "start", geom(addr), "area", area)
+
+def expect(name, cond):
+    print(("PASS " if cond else "FAIL ") + name)
+    return cond
+
+ok = True
+
+# 1. keyboard snap right via IPC (same path as SUPER+ALT+RIGHT)
+focus(addr)
+ipc("snap", "right")
+time.sleep(0.4)
+g = geom(addr)
+half = area[2] // 2
+ok &= expect("keyboard snap right -> right half, floating",
+             g and abs(g[0] - (area[0] + half)) <= 3 and abs(g[2] - (area[2] - half)) <= 3 and g[4])
+
+# 2. restore -> back to tiled
+ipc("restore")
+time.sleep(0.4)
+g = geom(addr)
+ok &= expect("restore -> tiled again", g and not g[4])
+
+# 3. simulated drag to the left edge: start event, cursor at left edge, end event
+focus(addr)
+hy("dispatch", f'hl.dsp.cursor.move({{ x = {area[0] + area[2]//2}, y = {area[1] + area[3]//2} }})')
+time.sleep(0.1)
+hy("dispatch", 'hl.dsp.event("window-snap,drag-start")')
+time.sleep(0.15)
+st = json.loads(ipc("state"))
+ok &= expect("drag-start arms plugin on the probe window", st["dragging"])
+hy("dispatch", f'hl.dsp.cursor.move({{ x = {area[0] + 2}, y = {area[1] + area[3]//2} }})')
+time.sleep(0.2)
+st = json.loads(ipc("state"))
+ok &= expect("cursor at left edge -> zone=left previewed", st["zone"] == "left")
+layers = hy("layers")
+ok &= expect("overlay layer surface is mapped", "window-snap" in layers)
+hy("dispatch", 'hl.dsp.event("window-snap,drag-end")')
+time.sleep(0.5)
+g = geom(addr)
+ok &= expect("drag-end -> snapped to left half",
+             g and abs(g[0] - area[0]) <= 3 and abs(g[2] - half) <= 3 and g[4])
+st = json.loads(ipc("state"))
+ok &= expect("overlay hidden after release", not st["dragging"] and not st["picker"])
+
+# 4. drag to top -> picker opens; hover a cell (left-third) and release
+time.sleep(0.6)   # let stage 3's settle/verify retries fully drain first
+focus(addr)
+hy("dispatch", 'hl.dsp.event("window-snap,drag-start")')
+time.sleep(0.15)
+hy("dispatch", f'hl.dsp.cursor.move({{ x = {area[0] + area[2]//2}, y = {area[1] + 2} }})')
+time.sleep(0.25)
+st = json.loads(ipc("state"))
+ok &= expect("cursor at top -> picker opens", st["picker"])
+# picker box: centered, 620x150, 8px below top. Third layout is index 2 -> its
+# first cell (left-third). Cell geometry mirrors SnapModel.pickerCells.
+bx = area[0] + (area[2] - 620) // 2; by = area[1] + 8
+pad, gap, n = 10, 10, 6
+tw = (620 - pad*2 - gap*(n-1)) // n; th = 150 - pad*2
+tx = bx + pad + 2*(tw + gap); ty = by + pad
+cx = tx + 2 + (tw//3 - 4)//2; cy = ty + th//2
+hy("dispatch", f'hl.dsp.cursor.move({{ x = {cx}, y = {cy} }})')
+time.sleep(0.25)
+st = json.loads(ipc("state"))
+ok &= expect("hovering picker cell -> zone=left-third", st["zone"] == "left-third")
+hy("dispatch", 'hl.dsp.event("window-snap,drag-end")')
+time.sleep(1.0)   # settle (60ms) + verify (120ms) + up to 2 reapplies
+g = geom(addr)
+print("   picker release geom:", g, "want x", area[0], "w", area[2]//3)
+ok &= expect("release on picker cell -> left third",
+             g and abs(g[0] - area[0]) <= 3 and abs(g[2] - area[2]//3) <= 3)
+
+ipc("restore")
+print("\nALL PASS" if ok else "\nFAILURES")
+sys.exit(0 if ok else 1)

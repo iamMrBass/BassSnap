@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "mrbass.window-snap",
+  "name": "Window Snap",
+  "version": "1.0.0",
+  "author": "mrbass",
+  "description": "Windows-style snapping for Hyprland: drag a window to an edge to snap it, with a live outline preview of where it lands and a snap-layout picker when you drag to the top.",
+  "kinds": ["service"],
+  "entryPoints": {
+    "service": "Service.qml"
+  }
+}
