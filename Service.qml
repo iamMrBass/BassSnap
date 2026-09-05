@@ -26,7 +26,7 @@ Item {
   property int edgeThreshold: 32          // px from work-area edge to arm a zone
   property int pollMs: 16                 // cursor poll while dragging
   // Picker card scales with the work area so it's legible on 1080p and 4K.
-  readonly property int pickerWidth: area ? Math.round(Math.min(area.width * 0.28, 1100)) : 620
+  readonly property int pickerWidth: area ? Math.round(Math.min(area.width * 0.20, 760)) : 620
   readonly property int pickerHeight: Math.round(pickerWidth * 0.24)
   property int pickerTopMargin: 12
 
@@ -156,9 +156,12 @@ Item {
     })
   }
 
+  property bool cursorQueryPending: false
   function tick() {
-    if (!dragging) return
+    if (!dragging || cursorQueryPending) return
+    cursorQueryPending = true
     hyprJson("cursorpos", function(cur) {
+      root.cursorQueryPending = false
       if (!cur || !root.dragging) return
       root.cursorX = cur.x
       root.cursorY = cur.y
@@ -172,7 +175,7 @@ Item {
       var box = root.pickerBox()
       if (root.pickerOpen && box) {
         var cells = Snap.pickerCells(box)
-        root.pickerCells = cells
+        if (JSON.stringify(cells) !== JSON.stringify(root.pickerCells)) root.pickerCells = cells
         var z = Snap.pickerHit(cells, cur.x, cur.y)
         root.pickerZone = z || ""
         var insideBox = cur.x >= box.x && cur.x < box.x + box.width && cur.y >= box.y && cur.y < box.y + box.height
@@ -188,7 +191,8 @@ Item {
       var zone = Snap.zoneFromCursor(root.area, cur.x, cur.y, root.edgeThreshold)
       if (zone === "top") {
         root.pickerOpen = true
-        root.pickerCells = Snap.pickerCells(root.pickerBox())
+        var nextCells = Snap.pickerCells(root.pickerBox())
+        if (JSON.stringify(nextCells) !== JSON.stringify(root.pickerCells)) root.pickerCells = nextCells
         root.hoverZone = "maximize"
         root.previewRect = Snap.snapRect(root.area, "maximize")
         return
@@ -383,7 +387,7 @@ Item {
       required property var modelData
       screen: modelData
       readonly property bool mine: root.overlayVisible && String(modelData.name) === root.screenName
-      visible: mine
+      visible: mine || outline.opacity > 0.001 || card.opacity > 0.001
       anchors { top: true; bottom: true; left: true; right: true }
       color: "transparent"
       exclusionMode: ExclusionMode.Ignore
@@ -401,19 +405,32 @@ Item {
       // on its own.
       Rectangle {
         id: outline
-        visible: panel.mine && root.previewRect !== null
-        x: root.previewRect ? root.previewRect.x - panel.ox + 6 : 0
-        y: root.previewRect ? root.previewRect.y - panel.oy + 6 : 0
-        width: root.previewRect ? root.previewRect.width - 12 : 0
-        height: root.previewRect ? root.previewRect.height - 12 : 0
+        property var retainedRect: ({ x: 0, y: 0, width: 0, height: 0 })
+        property string retainedLabel: ""
+        Connections {
+          target: root
+          function onPreviewRectChanged() {
+            if (root.previewRect) {
+              outline.retainedRect = root.previewRect
+              outline.retainedLabel = root.hoverZone.replace(/-/g, " ")
+            }
+          }
+        }
+        opacity: panel.mine && root.previewRect !== null ? 1 : 0
+        visible: opacity > 0.001
+        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        x: retainedRect.x - panel.ox + 6
+        y: retainedRect.y - panel.oy + 6
+        width: Math.max(0, retainedRect.width - 12)
+        height: Math.max(0, retainedRect.height - 12)
         radius: Style.cornerRadius
-        color: Util.alpha(Color.accent, 0.38)
+        color: Util.alpha(Color.accent, 0.20)
         border.color: Color.accent
-        border.width: 6
-        Behavior on x { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
-        Behavior on y { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
-        Behavior on width { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
-        Behavior on height { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+        border.width: 2
+        Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
         // Inner light line so the frame separates from windows of the same hue.
         Rectangle {
@@ -421,7 +438,7 @@ Item {
           anchors.margins: 6
           radius: Math.max(0, parent.radius - 6)
           color: "transparent"
-          border.color: Util.alpha(Color.foreground, 0.7)
+          border.color: Util.alpha(Color.foreground, 0.18)
           border.width: 2
         }
 
@@ -437,10 +454,13 @@ Item {
           Text {
             id: label
             anchors.centerIn: parent
-            text: root.hoverZone.replace(/-/g, " ")
+            text: (({ "left": "←", "right": "→", "top": "↑", "bottom": "↓",
+              "top left": "↖", "top right": "↗", "bottom left": "↙", "bottom right": "↘",
+              "left third": "←", "right third": "→", "center third": "↔",
+              "left two thirds": "←", "right two thirds": "→", "maximize": "⛶", "center": "↔" })[outline.retainedLabel] || "↔") + "  " + outline.retainedLabel
             color: Color.foreground
             font.family: Style.font.family
-            font.pixelSize: Style.font.displayLarge
+            font.pixelSize: Style.font.title
             font.weight: Font.DemiBold
           }
         }
@@ -449,7 +469,7 @@ Item {
       // Layout picker card
       Rectangle {
         id: card
-        visible: panel.mine && root.pickerOpen
+        visible: opacity > 0.001
         readonly property var box: root.pickerBox()
         x: box ? box.x - panel.ox : 0
         y: box ? box.y - panel.oy : 0
@@ -458,20 +478,12 @@ Item {
         radius: Style.cornerRadius
         color: Util.alpha(Color.popups.background, 0.97)
         border.color: Color.popups.border
-        border.width: 3
-        opacity: visible ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 120 } }
+        border.width: 1
+        opacity: panel.mine && root.pickerOpen ? 1 : 0
+        transform: Translate { y: (1 - card.opacity) * -10 }
+        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
-        // Caption in the top padding band, above the thumbnails.
-        Text {
-          anchors.top: parent.top
-          anchors.topMargin: Math.round(card.height * 0.025)
-          anchors.horizontalCenter: parent.horizontalCenter
-          text: "Snap layouts — release to snap"
-          color: Util.alpha(Color.popups.text, 0.75)
-          font.family: Style.font.family
-          font.pixelSize: Style.font.bodySmall
-        }
+        // Compact picker: thumbnails only; the destination label stays in the outline.
 
         Repeater {
           model: root.pickerCells
@@ -486,7 +498,9 @@ Item {
             color: hot ? Color.accent : Util.alpha(Color.popups.text, 0.18)
             border.color: hot ? Color.foreground : Util.alpha(Color.popups.text, 0.55)
             border.width: hot ? 2 : 1
-            Behavior on color { ColorAnimation { duration: 80 } }
+            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            Behavior on border.color { ColorAnimation { duration: 140 } }
+
           }
         }
       }
