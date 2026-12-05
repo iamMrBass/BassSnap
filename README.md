@@ -14,7 +14,9 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-E8F0F2?labelColor=0B0C16" alt="MIT"></a>
 </p>
 
-![BassSnap: drag a window to the left edge and it snaps to the left half; drag to the top for the layout picker](assets/bassnap-hero.png)
+<p align="center">
+  <img src="docs/demo.gif" alt="BassSnap demo: windows dragged to the left edge and the corners snap into place, then the top-edge layout picker places a window in the left third" width="100%">
+</p>
 
 ## What it does
 
@@ -55,6 +57,10 @@ let go on it to snap there. Thirds are great on wide and ultrawide monitors.
   preview and places the window when you let go.
 - It never edits your config. You add the key bindings yourself, and removing the
   plugin removes everything.
+
+<p align="center">
+  <img src="assets/bassnap-hero.png" alt="How BassSnap works: drag a window to the left edge, the left half lights up, let go and it snaps" width="100%">
+</p>
 
 ## Install
 
