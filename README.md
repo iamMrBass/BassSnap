@@ -56,10 +56,6 @@ let go on it to snap there. Thirds are great on wide and ultrawide monitors.
 - It never edits your config. You add the key bindings yourself, and removing the
   plugin removes everything.
 
-### See it in action
-
-![BassSnap demo recording](docs/demo.gif)
-
 ## Install
 
 **1. Add the plugin**
