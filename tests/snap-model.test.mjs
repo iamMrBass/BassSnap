@@ -123,4 +123,18 @@ test("insetRect keeps a 32px titlebar inside the zone", () => {
   eq(M.insetRect(zone, [null, "x", -5, undefined]), zone)
 })
 
+test("parseDrag reads bassnap events and still accepts 1.x window-snap ones", () => {
+  eq(M.parseDrag("bassnap,drag-start"), { phase: "start", address: "" })
+  eq(M.parseDrag("bassnap,drag-start,0x55de8870d820"), { phase: "start", address: "0x55de8870d820" })
+  eq(M.parseDrag("bassnap,drag-end"), { phase: "end", address: "" })
+  eq(M.parseDrag("window-snap,drag-start"), { phase: "start", address: "" })
+  eq(M.parseDrag("window-snap,drag-start,0xabc"), { phase: "start", address: "0xabc" })
+  eq(M.parseDrag("window-snap,drag-end"), { phase: "end", address: "" })
+  // junk and other plugins' events are ignored
+  assert.equal(M.parseDrag("bassnap,drag-start,not-an-address"), null)
+  assert.equal(M.parseDrag("bassnap,resize"), null)
+  assert.equal(M.parseDrag("someone-else,drag-start"), null)
+  assert.equal(M.parseDrag(""), null)
+})
+
 console.log(`\n${passed} passed`)

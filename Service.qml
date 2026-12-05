@@ -5,14 +5,14 @@ import Quickshell.Wayland
 import qs.Commons
 import "SnapModel.js" as Snap
 
-// Window Snap service. Runs for the whole session inside omarchy-shell.
+// BassSnap service. Runs for the whole session inside omarchy-shell.
 //
 // Flow:
-//   SUPER + LMB press  -> Hyprland emits custom>>window-snap,drag-start
+//   SUPER + LMB press  -> Hyprland emits custom>>bassnap,drag-start
 //   (Omarchy's own bind on the same chord does the actual drag)
 //   ... cursor polled at ~60Hz, an outline follows the candidate zone,
 //       the layout picker appears when you hover the top edge ...
-//   SUPER + LMB release -> custom>>window-snap,drag-end -> we snap.
+//   SUPER + LMB release -> custom>>bassnap,drag-end -> we snap.
 //
 // State is kept only for the window that was under the pointer when the
 // drag started, so a focus change mid-drag can't retarget the snap.
@@ -300,7 +300,7 @@ Item {
 
   // Decorations (titlebar, border) sit OUTSIDE the window's own geometry, so a
   // window placed at the zone's top edge has its titlebar pushed off screen.
-  // `hyprctl snapdeco` (from hypr-plugin/snapdrag.cpp) reports each window's
+  // `hyprctl snapdeco` (from hypr-plugin/bassnap-drag.cpp) reports each window's
   // [left, top, right, bottom] decoration size; shrink the zone by that much.
   // Without the Hyprland plugin the query fails and the zone is used as is.
   function withDecorations(addr, r, onDone) {
@@ -380,9 +380,10 @@ Item {
         var ev = Snap.parseEvent(line)
         if (!ev) return
         if (ev.name === "custom") {
-          if (ev.data === "window-snap,drag-start") root.beginDrag("")
-          else if (ev.data.indexOf("window-snap,drag-start,") === 0) root.beginDrag(ev.data.slice(23))
-          else if (ev.data === "window-snap,drag-end") root.endDrag()
+          var drag = Snap.parseDrag(ev.data)
+          if (!drag) return
+          if (drag.phase === "start") root.beginDrag(drag.address)
+          else root.endDrag()
         } else if (ev.name === "closewindow" && root.dragging && ev.data === root.dragAddress.replace(/^0x/, "")) {
           root.endDrag()
         }
@@ -393,9 +394,9 @@ Item {
   Timer { id: eventsRestart; interval: 1000; onTriggered: events.running = true }
 
   // ------------------------------------------------------------------ IPC
-  // `omarchy-shell shell call mrbass.window-snap <method> [arg]` lands here.
+  // `omarchy-shell mrbass.bassnap <method> [arg]` lands here.
   IpcHandler {
-    target: "mrbass.window-snap"
+    target: "mrbass.bassnap"
     function snap(zone: string): string { root.snapActive(zone); return "ok" }
     function restore(): string { root.restoreActive(); return "ok" }
     function state(): string {
@@ -423,7 +424,7 @@ Item {
       anchors { top: true; bottom: true; left: true; right: true }
       color: "transparent"
       exclusionMode: ExclusionMode.Ignore
-      WlrLayershell.namespace: "window-snap"
+      WlrLayershell.namespace: "bassnap"
       WlrLayershell.layer: WlrLayer.Overlay
       WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
       mask: Region {}   // visual only — never intercept the drag

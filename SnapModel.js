@@ -1,4 +1,4 @@
-// Pure geometry + parsing for Window Snap. No Qt, no I/O — so it can be
+// Pure geometry + parsing for BassSnap. No Qt, no I/O — so it can be
 // unit-tested with plain node (tests/snap-model.test.mjs) and loaded by QML
 // via `import "SnapModel.js" as SnapModel`.
 .pragma library
@@ -114,4 +114,26 @@ function parseEvent(line) {
   var i = String(line || "").indexOf(">>")
   if (i <= 0) return null
   return { name: line.slice(0, i), data: line.slice(i + 2) }
+}
+
+// Drag events posted on socket2 as custom>><prefix>,drag-start[,<address>] and
+// custom>><prefix>,drag-end. "bassnap" is current; "window-snap" is what 1.x
+// keybinds and the 1.x Hyprland plugin send, accepted so upgrades keep working.
+var DRAG_PREFIXES = ["bassnap,", "window-snap,"]
+
+function parseDrag(data) {
+  var s = String(data || "")
+  for (var i = 0; i < DRAG_PREFIXES.length; i++) {
+    var p = DRAG_PREFIXES[i]
+    if (s.indexOf(p) !== 0) continue
+    var rest = s.slice(p.length)
+    if (rest === "drag-end") return { phase: "end", address: "" }
+    if (rest === "drag-start") return { phase: "start", address: "" }
+    if (rest.indexOf("drag-start,") === 0) {
+      var addr = rest.slice("drag-start,".length)
+      return /^0x[0-9a-fA-F]+$/.test(addr) ? { phase: "start", address: addr } : null
+    }
+    return null
+  }
+  return null
 }

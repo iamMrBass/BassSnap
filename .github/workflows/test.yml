@@ -1,0 +1,25 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Geometry and event parsing
+        run: node tests/snap-model.test.mjs
+      - name: Manifest is valid for the Omarchy marketplace
+        run: |
+          jq -e '.schemaVersion == 1 and (.id|test("^[A-Za-z0-9][A-Za-z0-9._-]*$"))
+                 and (.id|startswith("omarchy.")|not) and .name and .version and .author
+                 and .description and (.kinds|length > 0) and .entryPoints.service' manifest.json
+          test -f "$(jq -r .entryPoints.service manifest.json)"
+          test -z "$(find . -path ./.git -prune -o -type l -print)"
+      - name: Python test compiles
+        run: python3 -m py_compile tests/live.py

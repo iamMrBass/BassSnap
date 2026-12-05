@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes to BassSnap. Versions follow [Semantic Versioning](https://semver.org).
+
+## [2.0.0] - 2026-12-05
+
+### Changed
+- **Renamed to BassSnap.** The plugin id is now `mrbass.bassnap` (was `mrbass.window-snap`)
+  and drag events are `bassnap,drag-start` / `bassnap,drag-end`. The old `window-snap,…`
+  events are still accepted. See "Upgrading from Window Snap 1.x" in the README.
+- The optional Hyprland add-on is now `hypr-plugin/bassnap-drag.cpp`.
+- New logo and README.
+
+### Added
+- Snap without holding Super: the optional Hyprland add-on reports every window drag,
+  including titlebar drags on floating workspaces.
+- Titlebars stay on screen: snapped windows are fitted so the window *and* its titlebar
+  and border fill the zone.
+
+### Fixed
+- Key bindings in the docs used `omarchy-shell shell call`, which doesn't reach service
+  plugins on Omarchy 4.6, so the shortcuts did nothing.
+- The drag-end bind could be missed when Super was released before the mouse button.
+
+## [1.0.0] - 2026-09-05
+
+- First release as Window Snap: drag to edges and corners, layout picker, keyboard
+  shortcuts with restore.
+
+[2.0.0]: https://github.com/iamMrBass/bassnap/releases/tag/v2.0.0
+[1.0.0]: https://github.com/iamMrBass/bassnap/releases/tag/v1.0.0

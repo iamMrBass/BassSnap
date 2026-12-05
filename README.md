@@ -1,88 +1,123 @@
-# Window Snap for Omarchy
+<p align="center">
+  <img src="assets/bassnap-lockup-transparent.svg" alt="BassSnap" width="560">
+</p>
 
-Windows-style window snapping for Hyprland, packaged as an
-[Omarchy shell plugin](https://omarchy.org/manual/shell-plugins).
+<p align="center">
+  <b>Windows-style window snapping for <a href="https://omarchy.org">Omarchy</a>.</b><br>
+  Drag a window to an edge and it snaps into place, with a live preview of where it lands.
+</p>
 
-![Window Snap demo — drag to an edge for halves and quarters, drag to the top for the snap-layout picker](docs/demo.gif)
+<p align="center">
+  <a href="https://github.com/iamMrBass/bassnap/actions/workflows/test.yml"><img src="https://github.com/iamMrBass/bassnap/actions/workflows/test.yml/badge.svg" alt="tests"></a>
+  <a href="https://github.com/iamMrBass/bassnap/releases"><img src="https://img.shields.io/github/v/release/iamMrBass/bassnap?color=B6FF2E&labelColor=0B0C16" alt="release"></a>
+  <img src="https://img.shields.io/badge/Omarchy-4.6%2B-B6FF2E?labelColor=0B0C16" alt="Omarchy 4.6+">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-E8F0F2?labelColor=0B0C16" alt="MIT"></a>
+</p>
 
-- Drag a window to the **left / right edge** → outline preview → release to snap it to that half.
-- Drag into a **corner** → snaps to that quarter.
-- Drag to the **top edge** → a snap-layout picker appears (halves, ⅔+⅓, ⅓+⅔, thirds, quad, maximize). Hover a cell to preview, release on it to snap.
-- **Super + Alt + ← / →** snap the active window left / right, **↑** maximizes, **↓** restores it to how it was (tiled windows go back to tiled).
+![BassSnap: drag a window to the left edge and it snaps to the left half; drag to the top for the layout picker](assets/bassnap-hero.png)
 
-Snapping respects the bar and other reserved edges, works per monitor, keeps
-titlebars on screen, and never intercepts the drag itself: Hyprland still owns
-the gesture, the plugin only draws the preview and places the window on release.
+## What it does
 
-## Requirements
+If you came to Omarchy from Windows or macOS, you probably miss throwing a window
+at the side of the screen and having it fill exactly half. BassSnap brings that to
+Omarchy, on both tiled and floating workspaces.
 
-- Omarchy 4.6 or newer (tested on 4.6.0rc4) with Hyprland ≥ 0.56 (Lua config)
-- `socat` and `setpriv` (`util-linux`), both present on a stock Omarchy install
-- Optional, for dragging without Super: `g++` and the Hyprland headers (shipped with the `hyprland` package)
+**Drag to snap.** Drag any window toward the screen edge. An outline shows where it
+will land before you let go:
+
+| Drag the window to… | It snaps to… |
+|---|---|
+| The left or right edge | That half of the screen |
+| A corner | That quarter of the screen |
+| The top edge | A **layout picker** opens (see below) |
+
+**Layout picker.** Drag to the top edge and a small card drops down with six layouts:
+halves, ⅔ + ⅓, ⅓ + ⅔, thirds, quarters and full screen. Hover a cell to preview it,
+let go on it to snap there. Thirds are great on wide and ultrawide monitors.
+
+**Keyboard shortcuts.** No mouse needed:
+
+| Keys | Action |
+|---|---|
+| <kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>←</kbd> / <kbd>→</kbd> | Snap the active window left / right |
+| <kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>↑</kbd> | Maximize |
+| <kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>↓</kbd> | **Restore** the window to exactly how it was (a tiled window goes back to tiled) |
+
+**It gets the details right:**
+
+- Snapped windows stay clear of the bar and any other reserved edge.
+- Works per monitor, at any resolution and scale (tested on 4K).
+- **Titlebars stay on screen.** Omarchy's floating windows have a titlebar above the
+  window. BassSnap measures it and fits the window *and* its titlebar inside the zone,
+  so nothing gets pushed off the top of the screen.
+- The outline and picker follow your Omarchy theme colours.
+- It never fights Hyprland: Hyprland still moves the window, BassSnap only draws the
+  preview and places the window when you let go.
+- It never edits your config. You add the key bindings yourself, and removing the
+  plugin removes everything.
+
+### See it in action
+
+![BassSnap demo recording](docs/demo.gif)
 
 ## Install
 
+**1. Add the plugin**
+
 ```bash
-omarchy plugin add https://github.com/iamMrBass/omarchy-window-snap.git --enable
+omarchy plugin add https://github.com/iamMrBass/bassnap.git --enable
 ```
 
-The plugin never edits your Hyprland config. Add the bindings yourself to
-`~/.config/hypr/bindings.lua`:
+**2. Add the key bindings** to `~/.config/hypr/bindings.lua`:
 
 ```lua
-local snap = function(action)
-  return "omarchy-shell mrbass.window-snap " .. action
+-- BassSnap
+local bassnap = function(action)
+  return "omarchy-shell mrbass.bassnap " .. action
 end
 
--- Omarchy binds SUPER + LMB to hl.dsp.window.drag(). o.bind_hold adds a press
--- half and a release half on the same chord, so the plugin hears when the drag
--- starts and ends, even if you let go of SUPER before the mouse button.
+-- Super + drag: tells BassSnap when a drag starts and ends.
 o.bind_hold("SUPER + mouse:272",
-  "Window Snap: drag begins", hl.dsp.event("window-snap,drag-start"),
-  "Window Snap: drag ends", hl.dsp.event("window-snap,drag-end"))
+  "BassSnap: drag begins", hl.dsp.event("bassnap,drag-start"),
+  "BassSnap: drag ends", hl.dsp.event("bassnap,drag-end"))
 
-o.bind("SUPER + ALT + LEFT", "Snap window left", snap("snap left"))
-o.bind("SUPER + ALT + RIGHT", "Snap window right", snap("snap right"))
-o.bind("SUPER + ALT + UP", "Maximize window", snap("snap maximize"))
-o.bind("SUPER + ALT + DOWN", "Restore window layout", snap("restore"))
+o.bind("SUPER + ALT + LEFT", "Snap window left", bassnap("snap left"))
+o.bind("SUPER + ALT + RIGHT", "Snap window right", bassnap("snap right"))
+o.bind("SUPER + ALT + UP", "Maximize window", bassnap("snap maximize"))
+o.bind("SUPER + ALT + DOWN", "Restore window", bassnap("restore"))
 ```
 
-Hyprland reloads the file on save; `hyprctl configerrors` should print nothing.
-Super + drag a window to an edge to try it.
+Save the file; Hyprland reloads it on its own (`hyprctl configerrors` should print nothing).
 
-> Use `omarchy-shell mrbass.window-snap …` as above, not
-> `omarchy-shell shell call mrbass.window-snap …`: on Omarchy 4.6 `shell call`
-> only reaches panels and overlays, so the keys would silently do nothing.
+**3. Try it:** hold <kbd>Super</kbd>, drag a window to the left edge, and let go.
 
-### Optional: snap on every drag, no Super needed
+### Optional: snap without holding Super
 
-On floating workspaces you move windows by their titlebar, without Super. The
-small Hyprland plugin in [`hypr-plugin/snapdrag.cpp`](hypr-plugin/snapdrag.cpp)
-reports every window drag to Window Snap, and also tells it how tall the
-titlebar is so snapped windows keep it on screen. Build it from the cloned
-plugin folder:
+On floating workspaces you move windows by dragging their titlebar, with no
+<kbd>Super</kbd> involved. To snap those drags too, build the tiny Hyprland add-on that
+ships with BassSnap ([`hypr-plugin/bassnap-drag.cpp`](hypr-plugin/bassnap-drag.cpp),
+about 80 lines). It reports every window drag to BassSnap:
 
 ```bash
-mkdir -p ~/.local/share/window-snap-drag
+mkdir -p ~/.local/share/bassnap
 g++ -shared -fPIC -std=c++2b -O2 $(pkg-config --cflags pixman-1 libdrm hyprland) \
-  ~/.config/omarchy/plugins/mrbass.window-snap/hypr-plugin/snapdrag.cpp \
-  -o ~/.local/share/window-snap-drag/snapdrag-1.1.so
-hyprctl plugin load ~/.local/share/window-snap-drag/snapdrag-1.1.so
+  ~/.config/omarchy/plugins/mrbass.bassnap/hypr-plugin/bassnap-drag.cpp \
+  -o ~/.local/share/bassnap/bassnap-drag-2.0.so
+hyprctl plugin load ~/.local/share/bassnap/bassnap-drag-2.0.so
 ```
 
-Load it on every start by adding this line to `~/.config/hypr/hyprland.lua`:
+Load it on every start by adding this line to the end of `~/.config/hypr/hyprland.lua`:
 
 ```lua
-pcall(hl.plugin.load, os.getenv("HOME") .. "/.local/share/window-snap-drag/snapdrag-1.1.so")
+pcall(hl.plugin.load, os.getenv("HOME") .. "/.local/share/bassnap/bassnap-drag-2.0.so")
 ```
 
-Then remove the `o.bind_hold("SUPER + mouse:272", …)` block from your bindings;
-the Hyprland plugin covers that drag too.
+With it loaded you can delete the `o.bind_hold("SUPER + mouse:272", …)` block from step 2.
 
-- **Rebuild after every Hyprland update.** A plugin built for another Hyprland
-  version refuses to load (snapping then falls back to the Super bind if you kept it).
-- Hyprland caches plugins by path: give a rebuilt `.so` a new file name
-  (`snapdrag-1.2.so`, …) and update the `hyprland.lua` line, or restart Hyprland.
+> **After a Hyprland update, rebuild the add-on.** Hyprland refuses to load a plugin built
+> for another version; snapping then quietly falls back to the Super bind (if you kept
+> it). Hyprland also caches plugins by file name, so give the rebuilt file a new name
+> (`bassnap-drag-2.0b.so`) and update the line in `hyprland.lua`.
 
 Optional, magnetic edges while free-dragging floating windows, in `looknfeel.lua`:
 
@@ -90,71 +125,90 @@ Optional, magnetic edges while free-dragging floating windows, in `looknfeel.lua
 hl.config({ general = { snap = { enabled = true, monitor_gap = 24, window_gap = 16, respect_gaps = true } } })
 ```
 
+## Update
+
+```bash
+omarchy plugin update mrbass.bassnap
+```
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
+
 ## Uninstall
 
 ```bash
-omarchy plugin remove mrbass.window-snap
+omarchy plugin remove mrbass.bassnap
 ```
 
-Then delete the Window Snap block from `~/.config/hypr/bindings.lua` (and the
-optional `general.snap` block from `looknfeel.lua`). If you built the optional
-Hyprland plugin, also remove its line from `hyprland.lua` and run:
+Then delete the BassSnap block from `~/.config/hypr/bindings.lua` (and the optional
+`general.snap` block from `looknfeel.lua`). If you built the optional add-on, also
+remove its line from `hyprland.lua` and run:
 
 ```bash
-hyprctl plugin unload ~/.local/share/window-snap-drag/snapdrag-1.1.so
-rm -r ~/.local/share/window-snap-drag
+hyprctl plugin unload ~/.local/share/bassnap/bassnap-drag-2.0.so
+rm -r ~/.local/share/bassnap
 ```
 
-## IPC
+## Requirements
 
-```bash
-omarchy-shell mrbass.window-snap snap left   # left|right|top|bottom|top-left|…|maximize|center
-omarchy-shell mrbass.window-snap restore
-omarchy-shell mrbass.window-snap state
-```
+- Omarchy 4.6 or newer, with Hyprland 0.56 or newer (Lua config). Tested on Omarchy
+  4.6.0rc4 and Hyprland 0.57.2.
+- `socat` and `setpriv`, both already on a stock Omarchy install.
+- Only for the optional add-on: `g++` and the Hyprland headers (part of the `hyprland` package).
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| The keyboard shortcuts do nothing | Make sure the binds call `omarchy-shell mrbass.bassnap …`. The form `omarchy-shell shell call …` doesn't reach service plugins on Omarchy 4.6. |
+| Titlebar drags don't snap | That needs the optional add-on. Check it's loaded: `hyprctl plugin list \| grep bassnap`. |
+| The add-on stopped loading after an update | Rebuild it (see above). |
+| Something looks stale after an update | `omarchy restart shell` |
+| Anything else | `omarchy-shell mrbass.bassnap state` shows what BassSnap last did. Please [open an issue](https://github.com/iamMrBass/bassnap/issues) and paste that output. |
+
+## Upgrading from Window Snap 1.x
+
+BassSnap was called Window Snap (`mrbass.window-snap`) before 2.0. Remove the old plugin
+(`omarchy plugin remove mrbass.window-snap`), install BassSnap as above, and in
+`bindings.lua` change `mrbass.window-snap` to `mrbass.bassnap` and `window-snap,drag-`
+to `bassnap,drag-`. BassSnap still understands the old drag events, so nothing breaks
+while you switch.
 
 ## How it works
 
 ```
-drag starts ──▶ custom>>window-snap,drag-start[,<address>] on Hyprland's socket2
-                (from the Super bind, or from the optional Hyprland plugin)
-                Service.qml polls the cursor (~60 Hz) and picks the zone
-                from the monitor's work area
-                ──▶ outline / picker drawn on a click-through overlay layer
-drag ends   ──▶ custom>>window-snap,drag-end
-                ──▶ float + resize + move the dragged window (zone minus its
-                    titlebar/border), verified by read-back, retried if
-                    Hyprland's own drag-end landed later than ours
+drag starts ─▶ custom>>bassnap,drag-start[,<address>] on Hyprland's event socket
+               (from the Super bind, or the optional add-on for any drag)
+               BassSnap watches the pointer (~60×/s) and picks the zone
+               ─▶ outline / picker drawn on a click-through overlay
+drag ends   ─▶ custom>>bassnap,drag-end
+               ─▶ the window is floated, sized and moved into the zone
+                  (minus its titlebar and border), then checked and
+                  retried if Hyprland's own drop landed after ours
 ```
 
-| File | Role |
+| File | What it is |
 |---|---|
-| `manifest.json` | Omarchy plugin manifest (`kinds: ["service"]`) |
-| `Service.qml` | Event listener, cursor poll, overlay, IPC (`snap`, `restore`, `state`, `ping`) |
-| `SnapModel.js` | Pure geometry: work area, zones, picker layout, event parsing |
-| `hypr-plugin/snapdrag.cpp` | Optional Hyprland plugin: drag events for every drag, `hyprctl snapdeco` |
-| `tests/snap-model.test.mjs` | Unit tests for the model |
-| `tests/live.py` | End-to-end test against a running Hyprland and a disposable `foot` window |
-| `preview.png`, `docs/` | Marketplace card and the demo above |
+| `manifest.json` | Omarchy plugin manifest |
+| `Service.qml` | Listens for drags, draws the outline and picker, places windows, IPC |
+| `SnapModel.js` | The geometry: zones, picker layout, event parsing (pure, unit-tested) |
+| `hypr-plugin/bassnap-drag.cpp` | Optional Hyprland add-on: drag events for every drag, titlebar sizes |
+| `tests/` | Unit tests and an end-to-end test against a live Hyprland |
+| `assets/` | Logo, icon and artwork |
 
-## Testing
+IPC, for scripts and your own key bindings:
 
 ```bash
-node tests/snap-model.test.mjs        # geometry, no compositor needed
-foot --title SnapProbe sleep 60 &     # disposable window for the live test
-python3 tests/live.py                 # drives the real plugin; moves your cursor
+omarchy-shell mrbass.bassnap snap left   # left, right, top, bottom, top-left, …, left-third,
+                                         # center-third, right-two-thirds, maximize, center
+omarchy-shell mrbass.bassnap restore
+omarchy-shell mrbass.bassnap state
 ```
 
-The live test only ever snaps the `SnapProbe` window: it parks the cursor on it
-first (so `follow_mouse` can't hand focus to another window) and aborts if focus
-lands anywhere else.
+## Contributing
 
-## Notes
-
-- `hl.dsp.window.float({ action = "set" })` is a toggle on Hyprland 0.56; the
-  plugin uses `"enable"` / `"disable"`, which are idempotent.
-- If behaviour looks stale after editing the plugin, run `omarchy restart shell`.
+Bug reports and ideas are welcome: [open an issue](https://github.com/iamMrBass/bassnap/issues).
+Pull requests too; see [CONTRIBUTING.md](CONTRIBUTING.md) for how to run the tests.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+[MIT](LICENSE) © iamMrBass

@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "id": "mrbass.window-snap",
-  "name": "Window Snap",
-  "version": "1.1.1",
-  "author": "mrbass",
-  "description": "Windows-style snapping for Hyprland: drag a window to an edge to snap it, with a live outline preview of where it lands and a snap-layout picker when you drag to the top.",
+  "id": "mrbass.bassnap",
+  "name": "BassSnap",
+  "version": "2.0.0",
+  "author": "iamMrBass",
+  "description": "Windows-style window snapping for Omarchy: drag a window to an edge or corner to snap it to a half or quarter, or to the top for a layout picker with thirds. Live outline preview, keyboard shortcuts with restore, titlebars kept on screen.",
   "kinds": ["service"],
   "entryPoints": {
     "service": "Service.qml"
