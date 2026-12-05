@@ -20,11 +20,25 @@ def ipc(*a):
 
 def focus(addr):
     # A real SUPER+click raw-focuses the grabbed window before the bind fires.
+    # Park the cursor on the probe first: with follow_mouse on, a floating
+    # window under the pointer (common on all-floating desktops) can take focus
+    # back, and the test would then snap the user's own window instead.
+    c = win(addr)
+    if not c:
+        sys.exit("ABORT: probe window is gone")
+    hy("dispatch", f'hl.dsp.cursor.move({{ x = {c["at"][0] + c["size"][0] // 2}, y = {c["at"][1] + c["size"][1] // 2} }})')
     hy("dispatch", f'hl.dsp.focus({{ window = "address:{addr}" }})')
     time.sleep(0.15)
+    active = j("activewindow").get("address")
+    if active != addr:
+        print(f"ABORT: focus went to {active}, not the probe {addr}; refusing to snap someone else's window")
+        sys.exit(2)
 
 def reset(addr):
-    hy("dispatch", f'hl.dsp.window.float({{ action = "disable", window = "address:{addr}" }})')
+    # Floating keeps the probe above other floating windows, so the cursor
+    # parked on it really is over it.
+    hy("dispatch", f'hl.dsp.window.float({{ action = "enable", window = "address:{addr}" }})')
+    hy("dispatch", f'hl.dsp.window.resize({{ x = 900, y = 600, window = "address:{addr}" }})')
     time.sleep(0.3)
 
 probe = next(c for c in j("clients") if c["title"] == "SnapProbe")
@@ -35,7 +49,9 @@ time.sleep(0.2)
 mon = next(m for m in j("monitors") if m["id"] == probe["monitor"])
 L, T, R, B = mon["reserved"]
 area = (mon["x"] + L, mon["y"] + T, mon["width"] - L - R, mon["height"] - T - B)
-print("probe", addr, "start", geom(addr), "area", area)
+start = geom(addr)
+assert start, "probe window vanished during setup"
+print("probe", addr, "start", start, "area", area)
 
 def expect(name, cond):
     print(("PASS " if cond else "FAIL ") + name)
@@ -56,7 +72,8 @@ ok &= expect("keyboard snap right -> right half, floating",
 ipc("restore")
 time.sleep(0.4)
 g = geom(addr)
-ok &= expect("restore -> tiled again", g and not g[4])
+ok &= expect("restore -> back to the pre-snap geometry",
+             g and g[4] and g[2] == start[2] and g[3] == start[3])
 
 # 3. simulated drag to the left edge: start event, cursor at left edge, end event
 focus(addr)

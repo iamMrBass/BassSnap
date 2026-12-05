@@ -24,19 +24,29 @@ Then add the bindings to `~/.config/hypr/bindings.lua`:
 
 ```lua
 local snap = function(action)
-  return "omarchy-shell shell call mrbass.window-snap " .. action
+  return "omarchy-shell mrbass.window-snap " .. action
 end
 
--- Omarchy already binds SUPER + LMB to hl.dsp.window.drag(). These two binds
--- on the same chord tell the plugin when the drag starts and ends.
-o.bind("SUPER + mouse:272", "Window Snap: drag begins", hl.dsp.event("window-snap,drag-start"))
-o.bind("SUPER + mouse:272", "Window Snap: drag ends", hl.dsp.event("window-snap,drag-end"), { release = true })
+-- Omarchy already binds SUPER + LMB to hl.dsp.window.drag(). o.bind_hold adds
+-- a press half and a release half on the same chord, so the plugin hears when
+-- the drag starts and ends. Its release half still fires if you let go of
+-- SUPER before the mouse button, which a plain { release = true } bind skips.
+o.bind_hold("SUPER + mouse:272",
+  "Window Snap: drag begins", hl.dsp.event("window-snap,drag-start"),
+  "Window Snap: drag ends", hl.dsp.event("window-snap,drag-end"))
 
 o.bind("SUPER + ALT + LEFT", "Snap window left", snap("snap left"))
 o.bind("SUPER + ALT + RIGHT", "Snap window right", snap("snap right"))
 o.bind("SUPER + ALT + UP", "Maximize window", snap("snap maximize"))
 o.bind("SUPER + ALT + DOWN", "Restore window layout", snap("restore"))
 ```
+
+Hyprland reloads the file on save. `hyprctl configerrors` should print nothing.
+
+> Don't use `omarchy-shell shell call mrbass.window-snap …`: on Omarchy 4.6
+> `shell call` only reaches panels and overlays, so for this service it answers
+> `unknown` (or "Too few arguments") and the keys silently do nothing. Address
+> the plugin's own IPC target directly, as above.
 
 Optional, for magnetic edges while free-dragging floating windows, in `looknfeel.lua`:
 
@@ -91,6 +101,19 @@ and remove.
 ## Requirements
 
 Hyprland ≥ 0.56 (Lua dispatchers), Omarchy with `omarchy-shell`, `socat`, `setpriv`.
+Tested on Omarchy 4.6.0rc4 with Hyprland 0.57.2.
+
+## Testing
+
+```bash
+node tests/snap-model.test.mjs        # geometry, no compositor needed
+foot --title SnapProbe sleep 60 &     # disposable window for the live test
+python3 tests/live.py                 # drives the real plugin; moves your cursor
+```
+
+The live test only ever snaps the `SnapProbe` window: it parks the cursor on it
+first (so `follow_mouse` can't hand focus to another window) and aborts if focus
+lands anywhere else.
 
 ## License
 
