@@ -4,7 +4,7 @@ Thanks for helping out.
 
 ## Reporting a bug
 
-[Open an issue](https://github.com/iamMrBass/bassnap/issues/new/choose) and include:
+[Open an issue](https://github.com/iamMrBass/BassSnap/issues/new/choose) and include:
 
 - your Omarchy version (`omarchy version`) and Hyprland version (`hyprctl version | head -1`)
 - what you did, what you expected, and what happened

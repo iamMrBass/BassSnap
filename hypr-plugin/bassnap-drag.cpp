@@ -1,4 +1,4 @@
-// bassnap-drag: Hyprland plugin for BassSnap (github.com/iamMrBass/bassnap).
+// bassnap-drag: Hyprland plugin for BassSnap (github.com/iamMrBass/BassSnap).
 // Tells the BassSnap shell plugin when ANY window move-drag starts and ends
 // (titlebar drags on floating workspaces, Super+drag, ...) on socket2:
 //   custom>>bassnap,drag-start,<address>

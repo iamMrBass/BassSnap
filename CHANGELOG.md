@@ -27,5 +27,5 @@ All notable changes to BassSnap. Versions follow [Semantic Versioning](https://s
 - First release as Window Snap: drag to edges and corners, layout picker, keyboard
   shortcuts with restore.
 
-[2.0.0]: https://github.com/iamMrBass/bassnap/releases/tag/v2.0.0
-[1.0.0]: https://github.com/iamMrBass/bassnap/releases/tag/v1.0.0
+[2.0.0]: https://github.com/iamMrBass/BassSnap/releases/tag/v2.0.0
+[1.0.0]: https://github.com/iamMrBass/BassSnap/releases/tag/v1.0.0

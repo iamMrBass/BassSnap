@@ -8,8 +8,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/iamMrBass/bassnap/actions/workflows/test.yml"><img src="https://github.com/iamMrBass/bassnap/actions/workflows/test.yml/badge.svg" alt="tests"></a>
-  <a href="https://github.com/iamMrBass/bassnap/releases"><img src="https://img.shields.io/github/v/release/iamMrBass/bassnap?color=B6FF2E&labelColor=0B0C16" alt="release"></a>
+  <a href="https://github.com/iamMrBass/BassSnap/actions/workflows/test.yml"><img src="https://github.com/iamMrBass/BassSnap/actions/workflows/test.yml/badge.svg" alt="tests"></a>
+  <a href="https://github.com/iamMrBass/BassSnap/releases"><img src="https://img.shields.io/github/v/release/iamMrBass/BassSnap?color=B6FF2E&labelColor=0B0C16" alt="release"></a>
   <img src="https://img.shields.io/badge/Omarchy-4.6%2B-B6FF2E?labelColor=0B0C16" alt="Omarchy 4.6+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-E8F0F2?labelColor=0B0C16" alt="MIT"></a>
 </p>
@@ -67,7 +67,7 @@ let go on it to snap there. Thirds are great on wide and ultrawide monitors.
 **1. Add the plugin**
 
 ```bash
-omarchy plugin add https://github.com/iamMrBass/bassnap.git --enable
+omarchy plugin add https://github.com/iamMrBass/BassSnap.git --enable
 ```
 
 **2. Add the key bindings** to `~/.config/hypr/bindings.lua`:
@@ -165,7 +165,7 @@ rm -r ~/.local/share/bassnap
 | Titlebar drags don't snap | That needs the optional add-on. Check it's loaded: `hyprctl plugin list \| grep bassnap`. |
 | The add-on stopped loading after an update | Rebuild it (see above). |
 | Something looks stale after an update | `omarchy restart shell` |
-| Anything else | `omarchy-shell mrbass.bassnap state` shows what BassSnap last did. Please [open an issue](https://github.com/iamMrBass/bassnap/issues) and paste that output. |
+| Anything else | `omarchy-shell mrbass.bassnap state` shows what BassSnap last did. Please [open an issue](https://github.com/iamMrBass/BassSnap/issues) and paste that output. |
 
 ## Upgrading from Window Snap 1.x
 
@@ -208,7 +208,7 @@ omarchy-shell mrbass.bassnap state
 
 ## Contributing
 
-Bug reports and ideas are welcome: [open an issue](https://github.com/iamMrBass/bassnap/issues).
+Bug reports and ideas are welcome: [open an issue](https://github.com/iamMrBass/BassSnap/issues).
 Pull requests too; see [CONTRIBUTING.md](CONTRIBUTING.md) for how to run the tests.
 
 ## License
