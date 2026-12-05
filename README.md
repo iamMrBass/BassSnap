@@ -45,6 +45,11 @@ let go on it to snap there. Thirds are great on wide and ultrawide monitors.
 | <kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>↑</kbd> | Maximize |
 | <kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>↓</kbd> | **Restore** the window to exactly how it was (a tiled window goes back to tiled) |
 
+**Show desktop.** <kbd>Shift</kbd> + click on an empty bit of desktop and every window
+on that screen flies off past the nearest edge. <kbd>Shift</kbd> + click the desktop again
+and they fly back to exactly where they were, tiled windows back in their tiles. Switching
+to one of them (Alt+Tab, the dock) brings them all back too.
+
 **It gets the details right:**
 
 - Snapped windows stay clear of the bar and any other reserved edge.
@@ -87,7 +92,16 @@ o.bind("SUPER + ALT + LEFT", "Snap window left", bassnap("snap left"))
 o.bind("SUPER + ALT + RIGHT", "Snap window right", bassnap("snap right"))
 o.bind("SUPER + ALT + UP", "Maximize window", bassnap("snap maximize"))
 o.bind("SUPER + ALT + DOWN", "Restore window", bassnap("restore"))
+
+-- Shift + click on the empty desktop: windows fly off screen / come back.
+o.bind("SHIFT + mouse:272", "BassSnap: show desktop", function()
+  local p = hl.get_cursor_pos()
+  if p then hl.dispatch(hl.dsp.event("bassnap,desktop-click," .. math.floor(p.x) .. "," .. math.floor(p.y))) end
+end, { non_consuming = true })
 ```
+
+The Shift + click bind is non-consuming: Shift + click inside apps (selecting text, etc.)
+works exactly as before. BassSnap only acts when the click lands on bare desktop.
 
 Save the file; Hyprland reloads it on its own (`hyprctl configerrors` should print nothing).
 
@@ -203,6 +217,7 @@ IPC, for scripts and your own key bindings:
 omarchy-shell mrbass.bassnap snap left   # left, right, top, bottom, top-left, …, left-third,
                                          # center-third, right-two-thirds, maximize, center
 omarchy-shell mrbass.bassnap restore
+omarchy-shell mrbass.bassnap desktop     # show desktop toggle, e.g. for a key bind
 omarchy-shell mrbass.bassnap state
 ```
 
