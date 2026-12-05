@@ -137,3 +137,65 @@ function parseDrag(data) {
   }
   return null
 }
+
+// ---------------------------------------------------------- show desktop
+// Shift+click on the empty desktop flies the windows off screen; another
+// Shift+click on the desktop brings them back. The Hyprland bind posts
+// custom>>bassnap,desktop-click,<x>,<y> (global logical px of the pointer).
+function parseDesktopClick(data) {
+  var m = /^bassnap,desktop-click,(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(String(data || ""))
+  return m ? { x: Number(m[1]), y: Number(m[2]) } : null
+}
+
+function inRect(r, x, y) {
+  return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
+}
+
+// Is (x, y) on bare desktop? Not on any of `wins` (hyprctl clients, with their
+// titlebar/border: `deco` maps address -> [l, t, r, b], missing = `fallback`),
+// not on a bar/dock layer (`layers` = rects), and inside the work area.
+function isDesktopAt(area, wins, layers, deco, x, y, fallback) {
+  if (!area || !inRect(area, x, y)) return false
+  var fb = fallback || [0, 0, 0, 0]
+  for (var i = 0; i < wins.length; i++) {
+    var w = wins[i]
+    var e = (deco && deco[w.address]) || fb
+    var r = { x: w.at[0] - e[0], y: w.at[1] - e[1], width: w.size[0] + e[0] + e[2], height: w.size[1] + e[1] + e[3] }
+    if (inRect(r, x, y)) return false
+  }
+  for (var j = 0; j < (layers || []).length; j++) if (inRect(layers[j], x, y)) return false
+  return true
+}
+
+// Where a window flies to: past the nearest edge of the screen it is on, and
+// beyond EVERY monitor in that direction (`bounds` = union of all monitors),
+// so it never lands on a neighbouring screen.
+function flyAway(win, screen, bounds, margin) {
+  var g = margin === undefined ? 80 : margin
+  var x = win.x, y = win.y, w = win.width, h = win.height
+  var cx = x + w / 2, cy = y + h / 2
+  var d = [
+    ["left", cx - screen.x],
+    ["right", screen.x + screen.width - cx],
+    ["top", cy - screen.y],
+    ["bottom", screen.y + screen.height - cy]
+  ]
+  d.sort(function(a, b) { return a[1] - b[1] })
+  switch (d[0][0]) {
+    case "left": return { edge: "left", x: bounds.x - w - g, y: y }
+    case "right": return { edge: "right", x: bounds.x + bounds.width + g, y: y }
+    case "top": return { edge: "top", x: x, y: bounds.y - h - g }
+    default: return { edge: "bottom", x: x, y: bounds.y + bounds.height + g }
+  }
+}
+
+function unionRect(rects) {
+  if (!rects.length) return null
+  var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+  for (var i = 0; i < rects.length; i++) {
+    var r = rects[i]
+    x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y)
+    x1 = Math.max(x1, r.x + r.width); y1 = Math.max(y1, r.y + r.height)
+  }
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
+}

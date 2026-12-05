@@ -137,4 +137,42 @@ test("parseDrag reads bassnap events and still accepts 1.x window-snap ones", ()
   assert.equal(M.parseDrag(""), null)
 })
 
+test("parseDesktopClick reads the Shift+click event", () => {
+  eq(M.parseDesktopClick("bassnap,desktop-click,1920,1080"), { x: 1920, y: 1080 })
+  eq(M.parseDesktopClick("bassnap,desktop-click,-12.5,40"), { x: -12.5, y: 40 })
+  assert.equal(M.parseDesktopClick("bassnap,desktop-click"), null)
+  assert.equal(M.parseDesktopClick("bassnap,desktop-click,a,b"), null)
+  assert.equal(M.parseDesktopClick("bassnap,drag-start"), null)
+})
+
+test("isDesktopAt: windows (with titlebar), bars and outside the work area are not desktop", () => {
+  const area = { x: 0, y: 0, width: 3840, height: 2136 }
+  const wins = [{ address: "0xa", at: [100, 132], size: [800, 600] }]
+  const deco = { "0xa": [2, 32, 2, 2] }
+  const dock = [{ x: 0, y: 1942, width: 3840, height: 194 }]
+  assert.equal(M.isDesktopAt(area, wins, dock, deco, 2000, 1000), true)
+  assert.equal(M.isDesktopAt(area, wins, dock, deco, 500, 400), false)   // inside the window
+  assert.equal(M.isDesktopAt(area, wins, dock, deco, 500, 110), false)   // on its titlebar
+  assert.equal(M.isDesktopAt(area, wins, dock, deco, 500, 95), true)     // just above it
+  assert.equal(M.isDesktopAt(area, wins, dock, deco, 2000, 2000), false) // on the dock
+  assert.equal(M.isDesktopAt(area, wins, dock, deco, 2000, 2150), false) // on the bar (outside area)
+  // no decoration info -> fallback titlebar guess still protects the titlebar
+  assert.equal(M.isDesktopAt(area, wins, [], {}, 500, 110, [0, 40, 0, 0]), false)
+})
+
+test("flyAway sends each window past its nearest screen edge, beyond all monitors", () => {
+  const screen = { x: 0, y: 0, width: 3840, height: 2160 }
+  const bounds = { x: 0, y: 0, width: 5760, height: 2160 }   // second monitor on the right
+  eq(M.flyAway({ x: 100, y: 500, width: 800, height: 600 }, screen, bounds, 80), { edge: "left", x: -880, y: 500 })
+  eq(M.flyAway({ x: 3000, y: 500, width: 800, height: 600 }, screen, bounds, 80), { edge: "right", x: 5840, y: 500 })
+  eq(M.flyAway({ x: 1500, y: 20, width: 800, height: 300 }, screen, bounds, 80), { edge: "top", x: 1500, y: -380 })
+  eq(M.flyAway({ x: 1500, y: 1700, width: 800, height: 400 }, screen, bounds, 80), { edge: "bottom", x: 1500, y: 2240 })
+})
+
+test("unionRect covers every monitor", () => {
+  eq(M.unionRect([{ x: 0, y: 0, width: 3840, height: 2160 }, { x: 3840, y: -200, width: 1920, height: 1080 }]),
+     { x: 0, y: -200, width: 5760, height: 2360 })
+  assert.equal(M.unionRect([]), null)
+})
+
 console.log(`\n${passed} passed`)
