@@ -30,7 +30,10 @@ class Dev:
         fcntl.ioctl(s.fd, UI_DEV_CREATE); time.sleep(1.0)
     def ev(s, t, c, v): os.write(s.fd, struct.pack("llHHi", 0, 0, t, c, v))
     def syn(s): s.ev(EV_SYN, 0, 0)
-    def at(s, x, y): s.ev(EV_ABS, 0, int(x) - MX); s.ev(EV_ABS, 1, int(y) - MY); s.syn(); time.sleep(0.08)
+    def at(s, x, y):
+        # nudge first: evdev drops an absolute event equal to the last one
+        s.ev(EV_ABS, 0, int(x) - MX + 3); s.ev(EV_ABS, 1, int(y) - MY + 3); s.syn(); time.sleep(0.03)
+        s.ev(EV_ABS, 0, int(x) - MX); s.ev(EV_ABS, 1, int(y) - MY); s.syn(); time.sleep(0.08)
     def shift_click(s, x, y, shift=True):
         s.at(x, y)
         if shift: s.ev(EV_KEY, KEY_LEFTSHIFT, 1); s.syn(); time.sleep(0.05)
@@ -74,7 +77,9 @@ try:
         disp(f'hl.dsp.window.resize({{ x = {ww}, y = {hh}, window = "address:{a}" }})')
         disp(f'hl.dsp.window.move({{ x = {x}, y = {y}, window = "address:{a}" }})')
     a3 = w["bsdesk3"]["address"]
-    disp(f'hl.dsp.window.float({{ action = "disable", window = "address:{a3}" }})')
+    disp(f'hl.dsp.window.float({{ action = "enable", window = "address:{a3}" }})')
+    disp(f'hl.dsp.window.resize({{ x = 900, y = 500, window = "address:{a3}" }})')
+    disp(f'hl.dsp.window.move({{ x = 1500, y = 1300, window = "address:{a3}" }})')
     time.sleep(0.8)
     before = {n: geo(c) for n, c in mine().items()}
     print("before", before)
@@ -117,8 +122,7 @@ try:
     back = {n: geo(c) for n, c in mine().items()}
     print("back", back)
     expect("floating windows back at exact position+size", back["bsdesk1"] == before["bsdesk1"] and back["bsdesk2"] == before["bsdesk2"])
-    expect("tiled window is tiled again", back["bsdesk3"][2] is False)
-    expect("tiled window back in its slot", back["bsdesk3"] == before["bsdesk3"])
+    expect("third window back exactly", back["bsdesk3"] == before["bsdesk3"])
 
     # 5. away again, then focus one (Alt+Tab path) -> all come back
     D.shift_click(*pt); time.sleep(0.5)
@@ -127,6 +131,14 @@ try:
     disp(f'hl.dsp.focus({{ window = "address:{mine()["bsdesk2"]["address"]}" }})'); time.sleep(1.2)
     back2 = {n: geo(c) for n, c in mine().items()}
     expect("focusing a hidden window brings all back", back2 == before)
+    # 6. tiled window (fills the screen, so no desktop to click): keyboard/IPC path
+    disp(f'hl.dsp.window.float({{ action = "disable", window = "address:{mine()["bsdesk1"]["address"]}" }})'); time.sleep(0.6)
+    tb = geo(mine()["bsdesk1"])
+    ipc("desktop"); time.sleep(1.0)
+    expect("tiled window flies off too", not visible(mine()["bsdesk1"]))
+    ipc("desktop"); time.sleep(1.0)
+    ta = geo(mine()["bsdesk1"])
+    expect("tiled window comes back tiled in its slot", ta == tb and ta[2] is False)
     print("trace:", json.loads(ipc("state"))["trace"][-6:])
 finally:
     if D: D.close()
