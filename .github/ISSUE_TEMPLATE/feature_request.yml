@@ -1,0 +1,14 @@
+name: Feature request
+description: An idea that would make BassSnap better.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like BassSnap to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why? What are you trying to do?

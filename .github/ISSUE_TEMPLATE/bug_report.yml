@@ -1,0 +1,42 @@
+name: Bug report
+description: Something in BassSnap doesn't work as expected.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: omarchy
+    attributes:
+      label: Omarchy version
+      description: Output of `omarchy version`
+    validations:
+      required: true
+  - type: input
+    id: hyprland
+    attributes:
+      label: Hyprland version
+      description: Output of `hyprctl version | head -1`
+    validations:
+      required: true
+  - type: dropdown
+    id: addon
+    attributes:
+      label: Is the optional bassnap-drag add-on loaded?
+      description: Check with `hyprctl plugin list | grep bassnap`
+      options:
+        - "Yes"
+        - "No"
+        - "Not sure"
+    validations:
+      required: true
+  - type: textarea
+    id: state
+    attributes:
+      label: BassSnap state
+      description: Output of `omarchy-shell mrbass.bassnap state`
+      render: json

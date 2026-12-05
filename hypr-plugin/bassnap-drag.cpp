@@ -1,8 +1,9 @@
-// bass-snap-drag: tell the Window Snap shell plugin when ANY window move-drag
-// starts and ends (titlebar drags on floating workspaces, Super+drag, ...),
-// by posting the same socket2 custom events its keybinds used to send:
-//   custom>>window-snap,drag-start,<address>
-//   custom>>window-snap,drag-end
+// bassnap-drag: Hyprland plugin for BassSnap (github.com/iamMrBass/bassnap).
+// Tells the BassSnap shell plugin when ANY window move-drag starts and ends
+// (titlebar drags on floating workspaces, Super+drag, ...) on socket2:
+//   custom>>bassnap,drag-start,<address>
+//   custom>>bassnap,drag-end
+// and answers `hyprctl snapdeco` with each window's titlebar/border size.
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <hyprland/src/Compositor.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
@@ -45,7 +46,7 @@ APICALL EXPORT std::string PLUGIN_API_VERSION() { return HYPRLAND_API_VERSION; }
 
 APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     if (std::string(__hyprland_api_get_hash()) != __hyprland_api_get_client_hash())
-        throw std::runtime_error("bass-snap-drag: incompatible Hyprland");
+        throw std::runtime_error("bassnap-drag: built for a different Hyprland version; rebuild it");
 
     s_decoCmd = HyprlandAPI::registerHyprCtlCommand(handle, IPC::Socket1::SCommand{.name = "snapdeco", .handler = snapdeco});
 
@@ -60,14 +61,14 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         auto w = t ? t->window() : nullptr;
         if (!w) return;
         s_active = true;
-        post(std::format("window-snap,drag-start,0x{:x}", (uintptr_t)w.get()));
+        post(std::format("bassnap,drag-start,0x{:x}", (uintptr_t)w.get()));
     });
     s_ended = dc->m_events.ended.listen([] {
         if (!s_active) return;
         s_active = false;
-        post("window-snap,drag-end");
+        post("bassnap,drag-end");
     });
-    return {"bass-snap-drag", "Window Snap events for every window drag", "Bass", "1.1"};
+    return {"bassnap-drag", "BassSnap: snap events for every window drag", "iamMrBass", "2.0"};
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {
