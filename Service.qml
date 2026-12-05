@@ -123,7 +123,8 @@ Item {
   }
 
   // ---------------------------------------------------------------- drag
-  function beginDrag() {
+  function beginDrag(addrHint) {
+    root.log("drag-start hint=" + addrHint + " dragging=" + dragging)
     if (dragging) return
     // A new gesture supersedes any settle/verify retry left over from the
     // previous one; otherwise a stale reapply can land on top of this drag.
@@ -136,11 +137,7 @@ Item {
       hyprJson("monitors", function(mons) {
         if (!Array.isArray(mons)) return
         root.monitors = mons
-        // Hyprland raw-focuses the grabbed window when its own drag bind fires
-        // on the same press, so the active window IS the one being dragged.
-        // Don't hit-test the client list: overlapping floating windows make
-        // that guess wrong.
-        root.hyprJson("activewindow", function(hit) {
+        function arm(hit) {
           if (!hit || !hit.address) return
           root.dragWindow = hit
           root.dragAddress = String(hit.address)
@@ -151,7 +148,23 @@ Item {
           root.previewRect = null
           root.pickerOpen = false
           poll.start()
-        })
+        }
+        // The bass-snap-drag Hyprland plugin names the dragged window, so any
+        // drag (titlebar, Super+drag) is covered without guessing.
+        if (addrHint) {
+          root.hyprJson("clients", function(clients) {
+            if (!Array.isArray(clients)) { root.log("drag-start: clients query failed"); return }
+            for (var i = 0; i < clients.length; i++)
+              if (String(clients[i].address) === addrHint) return arm(clients[i])
+            root.log("drag-start: no client " + addrHint)
+          })
+          return
+        }
+        // Keybind path: Hyprland raw-focuses the grabbed window when its own
+        // drag bind fires on the same press, so the active window IS the one
+        // being dragged. Don't hit-test the client list: overlapping floating
+        // windows make that guess wrong.
+        root.hyprJson("activewindow", arm)
       })
     })
   }
@@ -349,7 +362,8 @@ Item {
         var ev = Snap.parseEvent(line)
         if (!ev) return
         if (ev.name === "custom") {
-          if (ev.data === "window-snap,drag-start") root.beginDrag()
+          if (ev.data === "window-snap,drag-start") root.beginDrag("")
+          else if (ev.data.indexOf("window-snap,drag-start,") === 0) root.beginDrag(ev.data.slice(23))
           else if (ev.data === "window-snap,drag-end") root.endDrag()
         } else if (ev.name === "closewindow" && root.dragging && ev.data === root.dragAddress.replace(/^0x/, "")) {
           root.endDrag()

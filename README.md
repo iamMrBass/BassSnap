@@ -14,6 +14,24 @@ Snapping respects the bar and any other reserved edges, works per-monitor, and
 never intercepts the drag itself — Hyprland still owns the gesture; the plugin
 only draws the preview and applies geometry on release.
 
+## Drag without holding Super (floating workspaces)
+
+`hypr-plugin/snapdrag.cpp` is a tiny Hyprland plugin that posts
+`custom>>window-snap,drag-start,<address>` / `drag-end` for EVERY window move,
+including titlebar drags on Omarchy's floating workspaces, so the Super+drag
+bind is no longer needed. Build and load it (rebuild after each Hyprland update):
+
+```bash
+mkdir -p ~/.local/share/bass-snap-drag && cd ~/.local/share/bass-snap-drag
+cp <repo>/hypr-plugin/snapdrag.cpp .
+g++ -shared -fPIC -std=c++2b -O2 $(pkg-config --cflags pixman-1 libdrm hyprland) snapdrag.cpp -o snapdrag.so
+hyprctl plugin load ~/.local/share/bass-snap-drag/snapdrag.so
+```
+
+To load it on every start, add to `hyprland.lua`:
+`pcall(hl.plugin.load, os.getenv("HOME") .. "/.local/share/bass-snap-drag/snapdrag.so")`.
+With it loaded, drop the `o.bind_hold("SUPER + mouse:272", …)` block below.
+
 ## Install
 
 ```bash
