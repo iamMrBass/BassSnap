@@ -123,7 +123,8 @@ Item {
   }
 
   // ---------------------------------------------------------------- drag
-  function beginDrag() {
+  function beginDrag(addrHint) {
+    root.log("drag-start hint=" + addrHint + " dragging=" + dragging)
     if (dragging) return
     // A new gesture supersedes any settle/verify retry left over from the
     // previous one; otherwise a stale reapply can land on top of this drag.
@@ -136,11 +137,7 @@ Item {
       hyprJson("monitors", function(mons) {
         if (!Array.isArray(mons)) return
         root.monitors = mons
-        // Hyprland raw-focuses the grabbed window when its own drag bind fires
-        // on the same press, so the active window IS the one being dragged.
-        // Don't hit-test the client list: overlapping floating windows make
-        // that guess wrong.
-        root.hyprJson("activewindow", function(hit) {
+        function arm(hit) {
           if (!hit || !hit.address) return
           root.dragWindow = hit
           root.dragAddress = String(hit.address)
@@ -151,7 +148,23 @@ Item {
           root.previewRect = null
           root.pickerOpen = false
           poll.start()
-        })
+        }
+        // The bass-snap-drag Hyprland plugin names the dragged window, so any
+        // drag (titlebar, Super+drag) is covered without guessing.
+        if (addrHint) {
+          root.hyprJson("clients", function(clients) {
+            if (!Array.isArray(clients)) { root.log("drag-start: clients query failed"); return }
+            for (var i = 0; i < clients.length; i++)
+              if (String(clients[i].address) === addrHint) return arm(clients[i])
+            root.log("drag-start: no client " + addrHint)
+          })
+          return
+        }
+        // Keybind path: Hyprland raw-focuses the grabbed window when its own
+        // drag bind fires on the same press, so the active window IS the one
+        // being dragged. Don't hit-test the client list: overlapping floating
+        // windows make that guess wrong.
+        root.hyprJson("activewindow", arm)
       })
     })
   }
@@ -238,8 +251,10 @@ Item {
     property var area: null
     property int attempts: 0
     property int generation: 0
+    property var target: null     // where the window itself must land (zone minus decorations)
     onTriggered: {
       root.area = settle.area
+      settle.target = null
       root.applySnap(settle.addr, settle.zone, settle.original)
       settle.attempts += 1
       // Verify: if the window didn't land, apply once more a beat later.
@@ -251,7 +266,7 @@ Item {
     id: verify
     interval: 120
     onTriggered: {
-      var r = Snap.snapRect(settle.area, settle.zone)
+      var r = settle.target
       if (!r) return
       var gen = settle.generation
       root.hyprJson("clients", function(clients) {
@@ -283,19 +298,35 @@ Item {
     saved = next
   }
 
+  // Decorations (titlebar, border) sit OUTSIDE the window's own geometry, so a
+  // window placed at the zone's top edge has its titlebar pushed off screen.
+  // `hyprctl snapdeco` (from hypr-plugin/snapdrag.cpp) reports each window's
+  // [left, top, right, bottom] decoration size; shrink the zone by that much.
+  // Without the Hyprland plugin the query fails and the zone is used as is.
+  function withDecorations(addr, r, onDone) {
+    hyprJson("snapdeco", function(all) {
+      var e = all && all[addr]
+      if (!Array.isArray(e) || e.length !== 4) return onDone(r)
+      onDone(Snap.insetRect(r, e))
+    })
+  }
+
   function applySnap(addr, zone, original) {
     if (!area) { root.log("applySnap no area"); return }
-    var r = Snap.snapRect(area, zone)
-    if (!r) { root.log("applySnap bad zone " + zone); return }
-    root.log("apply " + zone + " -> " + JSON.stringify(r) + " on " + addr)
+    var zr = Snap.snapRect(area, zone)
+    if (!zr) { root.log("applySnap bad zone " + zone); return }
     remember(addr, original)
-    var w = '"address:0x' + addr.replace(/^0x/, "") + '"'
-    dispatch(
-      'dispatch hl.dsp.window.float({ action = "enable", window = ' + w + ' }); ' +
-      'dispatch hl.dsp.window.resize({ x = ' + r.width + ', y = ' + r.height + ', window = ' + w + ' }); ' +
-      'dispatch hl.dsp.window.move({ x = ' + r.x + ', y = ' + r.y + ', window = ' + w + ' }); ' +
-      'dispatch hl.dsp.focus({ window = ' + w + ' })'
-    )
+    withDecorations(addr, zr, function(r) {
+      root.log("apply " + zone + " -> " + JSON.stringify(r) + " on " + addr)
+      settle.target = r
+      var w = '"address:0x' + addr.replace(/^0x/, "") + '"'
+      root.dispatch(
+        'dispatch hl.dsp.window.float({ action = "enable", window = ' + w + ' }); ' +
+        'dispatch hl.dsp.window.resize({ x = ' + r.width + ', y = ' + r.height + ', window = ' + w + ' }); ' +
+        'dispatch hl.dsp.window.move({ x = ' + r.x + ', y = ' + r.y + ', window = ' + w + ' }); ' +
+        'dispatch hl.dsp.focus({ window = ' + w + ' })'
+      )
+    })
   }
 
   function snapActive(zone) {
@@ -349,7 +380,8 @@ Item {
         var ev = Snap.parseEvent(line)
         if (!ev) return
         if (ev.name === "custom") {
-          if (ev.data === "window-snap,drag-start") root.beginDrag()
+          if (ev.data === "window-snap,drag-start") root.beginDrag("")
+          else if (ev.data.indexOf("window-snap,drag-start,") === 0) root.beginDrag(ev.data.slice(23))
           else if (ev.data === "window-snap,drag-end") root.endDrag()
         } else if (ev.name === "closewindow" && root.dragging && ev.data === root.dragAddress.replace(/^0x/, "")) {
           root.endDrag()
