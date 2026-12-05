@@ -110,4 +110,17 @@ test("parses a socket2 line into event + data", () => {
   assert.equal(M.parseEvent("garbage"), null)
 })
 
+test("insetRect keeps a 32px titlebar inside the zone", () => {
+  // top-left half of a 3840x2136 screen, titlebar 30 + border 2 on top, border 2 elsewhere
+  const zone = M.snapRect({ x: 0, y: 0, width: 3840, height: 2136 }, "left")
+  const r = M.insetRect(zone, [2, 32, 2, 2])
+  eq(r, { x: 2, y: 32, width: 1916, height: 2102 })
+  // window + decorations == zone exactly
+  assert.equal(r.y - 32, zone.y)
+  assert.equal(r.y + r.height + 2, zone.y + zone.height)
+  // no decorations -> unchanged; junk -> treated as 0
+  eq(M.insetRect(zone, [0, 0, 0, 0]), zone)
+  eq(M.insetRect(zone, [null, "x", -5, undefined]), zone)
+})
+
 console.log(`\n${passed} passed`)

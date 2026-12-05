@@ -102,6 +102,14 @@ function pickerHit(cells, cx, cy) {
   return null
 }
 
+// Shrink a rect by decoration extents [left, top, right, bottom] so the window
+// plus its titlebar/border fills exactly the zone.
+function insetRect(r, e) {
+  var l = Math.max(0, Number(e[0]) || 0), t = Math.max(0, Number(e[1]) || 0)
+  var rr = Math.max(0, Number(e[2]) || 0), b = Math.max(0, Number(e[3]) || 0)
+  return { x: r.x + l, y: r.y + t, width: Math.max(1, r.width - l - rr), height: Math.max(1, r.height - t - b) }
+}
+
 function parseEvent(line) {
   var i = String(line || "").indexOf(">>")
   if (i <= 0) return null

@@ -24,12 +24,12 @@ bind is no longer needed. Build and load it (rebuild after each Hyprland update)
 ```bash
 mkdir -p ~/.local/share/bass-snap-drag && cd ~/.local/share/bass-snap-drag
 cp <repo>/hypr-plugin/snapdrag.cpp .
-g++ -shared -fPIC -std=c++2b -O2 $(pkg-config --cflags pixman-1 libdrm hyprland) snapdrag.cpp -o snapdrag.so
-hyprctl plugin load ~/.local/share/bass-snap-drag/snapdrag.so
+g++ -shared -fPIC -std=c++2b -O2 $(pkg-config --cflags pixman-1 libdrm hyprland) snapdrag.cpp -o snapdrag-1.1.so
+hyprctl plugin load ~/.local/share/bass-snap-drag/snapdrag-1.1.so
 ```
 
 To load it on every start, add to `hyprland.lua`:
-`pcall(hl.plugin.load, os.getenv("HOME") .. "/.local/share/bass-snap-drag/snapdrag.so")`.
+`pcall(hl.plugin.load, os.getenv("HOME") .. "/.local/share/bass-snap-drag/snapdrag-1.1.so")`.
 With it loaded, drop the `o.bind_hold("SUPER + mouse:272", …)` block below.
 
 ## Install

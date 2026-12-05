@@ -251,8 +251,10 @@ Item {
     property var area: null
     property int attempts: 0
     property int generation: 0
+    property var target: null     // where the window itself must land (zone minus decorations)
     onTriggered: {
       root.area = settle.area
+      settle.target = null
       root.applySnap(settle.addr, settle.zone, settle.original)
       settle.attempts += 1
       // Verify: if the window didn't land, apply once more a beat later.
@@ -264,7 +266,7 @@ Item {
     id: verify
     interval: 120
     onTriggered: {
-      var r = Snap.snapRect(settle.area, settle.zone)
+      var r = settle.target
       if (!r) return
       var gen = settle.generation
       root.hyprJson("clients", function(clients) {
@@ -296,19 +298,35 @@ Item {
     saved = next
   }
 
+  // Decorations (titlebar, border) sit OUTSIDE the window's own geometry, so a
+  // window placed at the zone's top edge has its titlebar pushed off screen.
+  // `hyprctl snapdeco` (from hypr-plugin/snapdrag.cpp) reports each window's
+  // [left, top, right, bottom] decoration size; shrink the zone by that much.
+  // Without the Hyprland plugin the query fails and the zone is used as is.
+  function withDecorations(addr, r, onDone) {
+    hyprJson("snapdeco", function(all) {
+      var e = all && all[addr]
+      if (!Array.isArray(e) || e.length !== 4) return onDone(r)
+      onDone(Snap.insetRect(r, e))
+    })
+  }
+
   function applySnap(addr, zone, original) {
     if (!area) { root.log("applySnap no area"); return }
-    var r = Snap.snapRect(area, zone)
-    if (!r) { root.log("applySnap bad zone " + zone); return }
-    root.log("apply " + zone + " -> " + JSON.stringify(r) + " on " + addr)
+    var zr = Snap.snapRect(area, zone)
+    if (!zr) { root.log("applySnap bad zone " + zone); return }
     remember(addr, original)
-    var w = '"address:0x' + addr.replace(/^0x/, "") + '"'
-    dispatch(
-      'dispatch hl.dsp.window.float({ action = "enable", window = ' + w + ' }); ' +
-      'dispatch hl.dsp.window.resize({ x = ' + r.width + ', y = ' + r.height + ', window = ' + w + ' }); ' +
-      'dispatch hl.dsp.window.move({ x = ' + r.x + ', y = ' + r.y + ', window = ' + w + ' }); ' +
-      'dispatch hl.dsp.focus({ window = ' + w + ' })'
-    )
+    withDecorations(addr, zr, function(r) {
+      root.log("apply " + zone + " -> " + JSON.stringify(r) + " on " + addr)
+      settle.target = r
+      var w = '"address:0x' + addr.replace(/^0x/, "") + '"'
+      root.dispatch(
+        'dispatch hl.dsp.window.float({ action = "enable", window = ' + w + ' }); ' +
+        'dispatch hl.dsp.window.resize({ x = ' + r.width + ', y = ' + r.height + ', window = ' + w + ' }); ' +
+        'dispatch hl.dsp.window.move({ x = ' + r.x + ', y = ' + r.y + ', window = ' + w + ' }); ' +
+        'dispatch hl.dsp.focus({ window = ' + w + ' })'
+      )
+    })
   }
 
   function snapActive(zone) {
