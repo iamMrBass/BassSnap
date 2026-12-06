@@ -8,7 +8,7 @@ All notable changes to BassSnap. Versions follow [Semantic Versioning](https://s
 - **Show desktop:** Shift + click the empty desktop to fly every window on that screen off
   past the nearest edge; Shift + click again (or focus one of them) to bring them back to
   exactly where they were. Tiled windows go back to their tiles. Needs one new bind, see
-  the README. Also available as `omarchy-shell mrbass.bassnap desktop`.
+  the README. Also on <kbd>Super</kbd> + <kbd>D</kbd> (`omarchy-shell mrbass.bassnap desktop`).
 
 ## [2.0.0] - 2026-12-05
 

@@ -44,11 +44,13 @@ let go on it to snap there. Thirds are great on wide and ultrawide monitors.
 | <kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>←</kbd> / <kbd>→</kbd> | Snap the active window left / right |
 | <kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>↑</kbd> | Maximize |
 | <kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>↓</kbd> | **Restore** the window to exactly how it was (a tiled window goes back to tiled) |
+| <kbd>Super</kbd> + <kbd>D</kbd> | **Show desktop** (press again to bring the windows back) |
 
 **Show desktop.** <kbd>Shift</kbd> + click on an empty bit of desktop and every window
 on that screen flies off past the nearest edge. <kbd>Shift</kbd> + click the desktop again
 and they fly back to exactly where they were, tiled windows back in their tiles. Switching
-to one of them (Alt+Tab, the dock) brings them all back too.
+to one of them (Alt+Tab, the dock) brings them all back too. <kbd>Super</kbd> + <kbd>D</kbd>
+does the same from the keyboard, handy when windows cover the whole screen.
 
 **It gets the details right:**
 
@@ -92,6 +94,7 @@ o.bind("SUPER + ALT + LEFT", "Snap window left", bassnap("snap left"))
 o.bind("SUPER + ALT + RIGHT", "Snap window right", bassnap("snap right"))
 o.bind("SUPER + ALT + UP", "Maximize window", bassnap("snap maximize"))
 o.bind("SUPER + ALT + DOWN", "Restore window", bassnap("restore"))
+o.bind("SUPER + D", "Show desktop", bassnap("desktop"))
 
 -- Shift + click on the empty desktop: windows fly off screen / come back.
 o.bind("SHIFT + mouse:272", "BassSnap: show desktop", function()
