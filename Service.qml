@@ -370,12 +370,13 @@ Item {
   // -------------------------------------------------------- show desktop
   // Super+click on bare desktop: every window on that monitor's workspace
   // flies off past its nearest screen edge (Hyprland animates the move).
-  // Super+click the desktop again, focus one of them (Alt+Tab, dock), or call
-  // `desktop` again: they fly back to exactly where they were. Tiled windows
-  // are floated for the trip and re-tiled on return.
+  // Super+click the desktop again, or call `desktop` again: they fly back to
+  // exactly where they were. Nothing else brings them back: focus changes
+  // (plain clicks on the desktop, Alt+Tab, apps raising themselves) are
+  // ignored on purpose. Tiled windows are floated for the trip and re-tiled
+  // on return.
   property var hiddenByWs: ({})     // workspace id -> { focus, wins: [{address, at, size, floating}] }
   property bool desktopBusy: false
-  property double flyOffAt: 0
 
   function layerRects(layers) {
     var out = []
@@ -458,7 +459,6 @@ Item {
       }
       if (!keep.length) return
       root.setHidden(ws, { focus: active && active.address ? String(active.address) : "", wins: keep })
-      root.flyOffAt = Date.now()
       root.log("fly off " + keep.length + " windows on ws " + ws)
       root.dispatch(cmds.join("; "))
     })
@@ -486,24 +486,6 @@ Item {
     })
   }
 
-  // Focusing a window that is away (Alt+Tab, clicking it in the dock) brings
-  // the whole set back, like Windows' show desktop.
-  function peekFocus(addr) {
-    // Moving windows away can make Hyprland re-announce focus; ignore focus
-    // events for a moment after a fly-off so they don't bounce straight back.
-    if (Date.now() - flyOffAt < 800) return
-    for (var ws in hiddenByWs) {
-      var wins = hiddenByWs[ws].wins
-      for (var i = 0; i < wins.length; i++) {
-        if (wins[i].address === addr) {
-          var entry = hiddenByWs[ws]
-          entry.focus = addr
-          return bringBack(ws)
-        }
-      }
-    }
-  }
-
   // ------------------------------------------------------------ socket2
   // socat line-buffered on a unix socket; setpriv pdeathsig so the reader
   // dies with the shell instead of lingering across restarts.
@@ -524,8 +506,6 @@ Item {
           if (!drag) return
           if (drag.phase === "start") root.beginDrag(drag.address)
           else root.endDrag()
-        } else if (ev.name === "activewindowv2") {
-          root.peekFocus("0x" + String(ev.data).replace(/^0x/, ""))
         } else if (ev.name === "closewindow" && root.dragging && ev.data === root.dragAddress.replace(/^0x/, "")) {
           root.endDrag()
         }
