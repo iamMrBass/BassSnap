@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons
+import qs.Commons as Commons
 import "SnapModel.js" as Snap
 
 // BassSnap service. Runs for the whole session inside omarchy-shell.
@@ -605,8 +606,8 @@ Item {
         width: Math.max(0, retainedRect.width - 12)
         height: Math.max(0, retainedRect.height - 12)
         radius: Style.cornerRadius
-        color: Util.alpha(Color.accent, 0.20)
-        border.color: Color.accent
+        color: Util.alpha(Commons.Color.accent, 0.20)
+        border.color: Commons.Color.accent
         border.width: 2
         Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
         Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
@@ -619,7 +620,7 @@ Item {
           anchors.margins: 6
           radius: Math.max(0, parent.radius - 6)
           color: "transparent"
-          border.color: Util.alpha(Color.foreground, 0.18)
+          border.color: Util.alpha(Commons.Color.foreground, 0.18)
           border.width: 2
         }
 
@@ -629,8 +630,8 @@ Item {
           width: label.implicitWidth + Style.space(40)
           height: label.implicitHeight + Style.space(24)
           radius: Style.cornerRadius
-          color: Util.alpha(Color.background, 0.92)
-          border.color: Color.accent
+          color: Util.alpha(Commons.Color.background, 0.92)
+          border.color: Commons.Color.accent
           border.width: 2
           Text {
             id: label
@@ -639,7 +640,7 @@ Item {
               "top left": "↖", "top right": "↗", "bottom left": "↙", "bottom right": "↘",
               "left third": "←", "right third": "→", "center third": "↔",
               "left two thirds": "←", "right two thirds": "→", "maximize": "⛶", "center": "↔" })[outline.retainedLabel] || "↔") + "  " + outline.retainedLabel
-            color: Color.foreground
+            color: Commons.Color.foreground
             font.family: Style.font.family
             font.pixelSize: Style.font.title
             font.weight: Font.DemiBold
@@ -657,8 +658,8 @@ Item {
         width: box ? box.width : 0
         height: box ? box.height : 0
         radius: Style.cornerRadius
-        color: Util.alpha(Color.popups.background, 0.97)
-        border.color: Color.popups.border
+        color: Util.alpha(Commons.Color.popups.background, 0.97)
+        border.color: Commons.Color.popups.border
         border.width: 1
         opacity: panel.mine && root.pickerOpen ? 1 : 0
         transform: Translate { y: (1 - card.opacity) * -10 }
@@ -676,8 +677,8 @@ Item {
             width: modelData.width
             height: modelData.height
             radius: Math.max(2, Style.cornerRadius / 2)
-            color: hot ? Color.accent : Util.alpha(Color.popups.text, 0.18)
-            border.color: hot ? Color.foreground : Util.alpha(Color.popups.text, 0.55)
+            color: hot ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.18)
+            border.color: hot ? Commons.Color.foreground : Util.alpha(Commons.Color.popups.text, 0.55)
             border.width: hot ? 2 : 1
             Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
             Behavior on border.color { ColorAnimation { duration: 140 } }

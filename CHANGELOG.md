@@ -2,6 +2,12 @@
 
 All notable changes to BassSnap. Versions follow [Semantic Versioning](https://semver.org).
 
+## [2.1.1] - 2026-12-06
+
+### Fixed
+- Theme colours are read through `Commons.Color`, so they keep working on Qt 6.12, which
+  adds its own `Color` type.
+
 ## [2.1.0] - 2026-12-05
 
 ### Added
@@ -35,6 +41,7 @@ All notable changes to BassSnap. Versions follow [Semantic Versioning](https://s
 - First release as Window Snap: drag to edges and corners, layout picker, keyboard
   shortcuts with restore.
 
+[2.1.1]: https://github.com/iamMrBass/BassSnap/releases/tag/v2.1.1
 [2.1.0]: https://github.com/iamMrBass/BassSnap/releases/tag/v2.1.0
 [2.0.0]: https://github.com/iamMrBass/BassSnap/releases/tag/v2.0.0
 [1.0.0]: https://github.com/iamMrBass/BassSnap/releases/tag/v1.0.0
