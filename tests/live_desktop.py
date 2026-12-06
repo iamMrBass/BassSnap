@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Live test for BassSnap show-desktop: real Shift+click via a virtual
+"""Live test for BassSnap show-desktop: real Super+click via a virtual
 mouse+keyboard on workspace 9 (empty), with 3 throwaway foot windows
 (2 floating, 1 tiled). Checks fly-off, click-on-window does nothing,
 fly-back to exact geometry, tiled stays tiled, Alt+Tab-style focus brings back."""
@@ -14,7 +14,7 @@ def ipc(*a): return subprocess.run(["omarchy-shell", "mrbass.bassnap", *a], capt
 UI_SET_EVBIT, UI_SET_KEYBIT, UI_SET_ABSBIT = 0x40045564, 0x40045565, 0x40045567
 UI_DEV_SETUP, UI_ABS_SETUP, UI_DEV_CREATE, UI_DEV_DESTROY = 0x405c5503, 0x401c5504, 0x5501, 0x5502
 EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
-BTN_LEFT, KEY_LEFTSHIFT = 0x110, 42
+BTN_LEFT, KEY_LEFTMETA = 0x110, 125
 mon = next(m for m in j("monitors") if m["focused"])
 MX, MY, MW, MH = mon["x"], mon["y"], mon["width"], mon["height"]
 
@@ -22,7 +22,7 @@ class Dev:
     def __init__(s):
         s.fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
         for ev in (EV_KEY, EV_ABS, EV_SYN): fcntl.ioctl(s.fd, UI_SET_EVBIT, ev)
-        for k in (BTN_LEFT, KEY_LEFTSHIFT): fcntl.ioctl(s.fd, UI_SET_KEYBIT, k)
+        for k in (BTN_LEFT, KEY_LEFTMETA): fcntl.ioctl(s.fd, UI_SET_KEYBIT, k)
         for code, mx in ((0, MW - 1), (1, MH - 1)):
             fcntl.ioctl(s.fd, UI_SET_ABSBIT, code)
             fcntl.ioctl(s.fd, UI_ABS_SETUP, struct.pack("H2xiiiiii", code, 0, 0, mx, 0, 0, 0))
@@ -34,12 +34,12 @@ class Dev:
         # nudge first: evdev drops an absolute event equal to the last one
         s.ev(EV_ABS, 0, int(x) - MX + 3); s.ev(EV_ABS, 1, int(y) - MY + 3); s.syn(); time.sleep(0.03)
         s.ev(EV_ABS, 0, int(x) - MX); s.ev(EV_ABS, 1, int(y) - MY); s.syn(); time.sleep(0.08)
-    def shift_click(s, x, y, shift=True):
+    def super_click(s, x, y, mod=True):
         s.at(x, y)
-        if shift: s.ev(EV_KEY, KEY_LEFTSHIFT, 1); s.syn(); time.sleep(0.05)
+        if mod: s.ev(EV_KEY, KEY_LEFTMETA, 1); s.syn(); time.sleep(0.05)
         s.ev(EV_KEY, BTN_LEFT, 1); s.syn(); time.sleep(0.06)
         s.ev(EV_KEY, BTN_LEFT, 0); s.syn(); time.sleep(0.05)
-        if shift: s.ev(EV_KEY, KEY_LEFTSHIFT, 0); s.syn()
+        if mod: s.ev(EV_KEY, KEY_LEFTMETA, 0); s.syn()
         time.sleep(0.9)
     def close(s):
         try: fcntl.ioctl(s.fd, UI_DEV_DESTROY)
@@ -96,18 +96,18 @@ try:
 
     if ep is None:
         print("note: tiled window fills the free space; test fly-off from IPC instead")
-    # 1. Shift+click ON a window -> nothing moves
+    # 1. Super+click ON a window -> nothing moves
     c1 = mine()["bsdesk1"]
-    D.shift_click(c1["at"][0] + 200, c1["at"][1] + 200)
-    expect("Shift+click on a window does nothing", {n: geo(c) for n, c in mine().items()} == before)
+    D.super_click(c1["at"][0] + 200, c1["at"][1] + 200)
+    expect("Super+click on a window does nothing", {n: geo(c) for n, c in mine().items()} == before)
 
-    # 2. plain click (no Shift) on desktop -> nothing
+    # 2. plain click (no Super) on desktop -> nothing
     if ep:
-        D.shift_click(*ep, shift=False)
+        D.super_click(*ep, mod=False)
         expect("plain click on desktop does nothing", {n: geo(c) for n, c in mine().items()} == before)
 
-    # 3. Shift+click desktop -> all fly off screen
-    if ep: D.shift_click(*ep)
+    # 3. Super+click desktop -> all fly off screen
+    if ep: D.super_click(*ep)
     else: ipc("desktop"); time.sleep(0.9)
     time.sleep(0.6)
     after = mine()
@@ -115,9 +115,9 @@ try:
     expect("all 3 windows flew off screen", all(not visible(c) for c in after.values()))
     expect("windows still exist (not closed/minimized)", len(after) == 3)
 
-    # 4. Shift+click desktop again -> back exactly
+    # 4. Super+click desktop again -> back exactly
     pt = ep or (MW // 2, MH // 2)
-    D.shift_click(*pt)
+    D.super_click(*pt)
     time.sleep(0.8)
     back = {n: geo(c) for n, c in mine().items()}
     print("back", back)
@@ -125,7 +125,7 @@ try:
     expect("third window back exactly", back["bsdesk3"] == before["bsdesk3"])
 
     # 5. away again, then focus one (Alt+Tab path) -> all come back
-    D.shift_click(*pt); time.sleep(0.5)
+    D.super_click(*pt); time.sleep(0.5)
     expect("away again", all(not visible(c) for c in mine().values()))
     time.sleep(0.6)
     disp(f'hl.dsp.focus({{ window = "address:{mine()["bsdesk2"]["address"]}" }})'); time.sleep(1.2)

@@ -4,7 +4,7 @@
   "name": "BassSnap",
   "version": "2.1.0",
   "author": "iamMrBass",
-  "description": "Windows-style window snapping for Omarchy: drag a window to an edge or corner to snap it to a half or quarter, or to the top for a layout picker with thirds. Live outline preview, keyboard shortcuts with restore, titlebars kept on screen, and Shift+click the desktop to show it.",
+  "description": "Windows-style window snapping for Omarchy: drag a window to an edge or corner to snap it to a half or quarter, or to the top for a layout picker with thirds. Live outline preview, keyboard shortcuts with restore, titlebars kept on screen, and Super+click the desktop to show it.",
   "kinds": [
     "service"
   ],

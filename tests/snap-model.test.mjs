@@ -137,7 +137,7 @@ test("parseDrag reads bassnap events and still accepts 1.x window-snap ones", ()
   assert.equal(M.parseDrag(""), null)
 })
 
-test("parseDesktopClick reads the Shift+click event", () => {
+test("parseDesktopClick reads the Super+click event", () => {
   eq(M.parseDesktopClick("bassnap,desktop-click,1920,1080"), { x: 1920, y: 1080 })
   eq(M.parseDesktopClick("bassnap,desktop-click,-12.5,40"), { x: -12.5, y: 40 })
   assert.equal(M.parseDesktopClick("bassnap,desktop-click"), null)

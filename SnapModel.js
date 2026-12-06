@@ -139,8 +139,8 @@ function parseDrag(data) {
 }
 
 // ---------------------------------------------------------- show desktop
-// Shift+click on the empty desktop flies the windows off screen; another
-// Shift+click on the desktop brings them back. The Hyprland bind posts
+// Super+click on the empty desktop flies the windows off screen; another
+// Super+click on the desktop brings them back. The Hyprland bind posts
 // custom>>bassnap,desktop-click,<x>,<y> (global logical px of the pointer).
 function parseDesktopClick(data) {
   var m = /^bassnap,desktop-click,(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(String(data || ""))

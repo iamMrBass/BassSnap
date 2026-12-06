@@ -367,9 +367,9 @@ Item {
   }
 
   // -------------------------------------------------------- show desktop
-  // Shift+click on bare desktop: every window on that monitor's workspace
+  // Super+click on bare desktop: every window on that monitor's workspace
   // flies off past its nearest screen edge (Hyprland animates the move).
-  // Shift+click the desktop again, focus one of them (Alt+Tab, dock), or call
+  // Super+click the desktop again, focus one of them (Alt+Tab, dock), or call
   // `desktop` again: they fly back to exactly where they were. Tiled windows
   // are floated for the trip and re-tiled on return.
   property var hiddenByWs: ({})     // workspace id -> { focus, wins: [{address, at, size, floating}] }
@@ -548,7 +548,7 @@ Item {
     }
     function ping(): string { return "ok" }
     // Show desktop on the monitor under the pointer, without the click check
-    // (for a keyboard bind). Same toggle as Shift+click on the desktop.
+    // (for a keyboard bind). Same toggle as Super+click on the desktop.
     function desktop(): string {
       root.hyprJson("cursorpos", function(cur) { if (cur) root.desktopClick(cur.x, cur.y, true) })
       return "ok"
