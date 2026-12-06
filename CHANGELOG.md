@@ -2,6 +2,14 @@
 
 All notable changes to BassSnap. Versions follow [Semantic Versioning](https://semver.org).
 
+## [2.1.0] - 2026-12-05
+
+### Added
+- **Show desktop:** Super + click the empty desktop to fly every window on that screen off
+  past the nearest edge; Super + click again (or focus one of them) to bring them back to
+  exactly where they were. Tiled windows go back to their tiles. Needs one new bind, see
+  the README. Also on <kbd>Super</kbd> + <kbd>D</kbd> (`omarchy-shell mrbass.bassnap desktop`).
+
 ## [2.0.0] - 2026-12-05
 
 ### Changed
@@ -27,5 +35,6 @@ All notable changes to BassSnap. Versions follow [Semantic Versioning](https://s
 - First release as Window Snap: drag to edges and corners, layout picker, keyboard
   shortcuts with restore.
 
+[2.1.0]: https://github.com/iamMrBass/BassSnap/releases/tag/v2.1.0
 [2.0.0]: https://github.com/iamMrBass/BassSnap/releases/tag/v2.0.0
 [1.0.0]: https://github.com/iamMrBass/BassSnap/releases/tag/v1.0.0

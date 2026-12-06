@@ -366,6 +366,143 @@ Item {
     })
   }
 
+  // -------------------------------------------------------- show desktop
+  // Super+click on bare desktop: every window on that monitor's workspace
+  // flies off past its nearest screen edge (Hyprland animates the move).
+  // Super+click the desktop again, focus one of them (Alt+Tab, dock), or call
+  // `desktop` again: they fly back to exactly where they were. Tiled windows
+  // are floated for the trip and re-tiled on return.
+  property var hiddenByWs: ({})     // workspace id -> { focus, wins: [{address, at, size, floating}] }
+  property bool desktopBusy: false
+  property double flyOffAt: 0
+
+  function layerRects(layers) {
+    var out = []
+    for (var mon in layers) {
+      var lv = layers[mon] && layers[mon].levels
+      for (var k in lv) {
+        if (String(k) === "0") continue                       // wallpaper
+        for (var i = 0; i < lv[k].length; i++) {
+          var l = lv[k][i]
+          var ns = String(l.namespace || "")
+          if (ns === "bassnap" || ns.indexOf("notification") >= 0) continue   // click-through overlays
+          out.push({ x: l.x, y: l.y, width: l.w, height: l.h })
+        }
+      }
+    }
+    return out
+  }
+
+  function setHidden(ws, entry) {
+    var next = ({})
+    for (var k in hiddenByWs) if (k !== String(ws)) next[k] = hiddenByWs[k]
+    if (entry) next[String(ws)] = entry
+    hiddenByWs = next
+  }
+
+  function desktopClick(x, y, force) {
+    if (desktopBusy) return
+    desktopBusy = true
+    hyprJson("monitors", function(mons) {
+      if (!Array.isArray(mons)) { root.desktopBusy = false; return }
+      root.monitors = mons
+      var mon = root.monitorAt(x, y)
+      if (!mon || !mon.activeWorkspace) { root.desktopBusy = false; return }
+      var ws = String(mon.activeWorkspace.id)
+      var area = Snap.workArea(mon)
+      root.hyprJson("clients", function(clients) {
+        if (!Array.isArray(clients)) { root.desktopBusy = false; return }
+        var onWs = clients.filter(function(c) {
+          return c.mapped && !c.hidden && c.workspace && String(c.workspace.id) === ws && !c.pinned
+        })
+        root.hyprJson("layers", function(layers) {
+          root.hyprJson("snapdeco", function(deco) {
+            var fallback = [0, 40, 0, 0]     // Omarchy titlebar when the add-on isn't loaded
+            var onDesk = force || Snap.isDesktopAt(area, onWs, root.layerRects(layers || {}), deco || {}, x, y, fallback)
+            root.log("desktop-click ws=" + ws + " at " + Math.round(x) + "," + Math.round(y) + " desktop=" + onDesk + " hidden=" + !!root.hiddenByWs[ws])
+            if (onDesk) {
+              if (root.hiddenByWs[ws]) root.bringBack(ws)
+              else root.flyOff(ws, mon, mons, onWs)
+            }
+            root.desktopBusy = false
+          })
+        })
+      })
+    })
+  }
+
+  function flyOff(ws, mon, mons, wins) {
+    if (!wins.length) return
+    var s = Number(mon.scale) > 0 ? Number(mon.scale) : 1
+    var screen = { x: mon.x, y: mon.y, width: Math.round(mon.width / s), height: Math.round(mon.height / s) }
+    var bounds = Snap.unionRect(mons.map(function(m) {
+      var ms = Number(m.scale) > 0 ? Number(m.scale) : 1
+      return { x: m.x, y: m.y, width: Math.round(m.width / ms), height: Math.round(m.height / ms) }
+    }))
+    hyprJson("activewindow", function(active) {
+      var keep = []
+      var cmds = []
+      for (var i = 0; i < wins.length; i++) {
+        var c = wins[i]
+        if (c.fullscreen) continue
+        keep.push({ address: String(c.address), at: c.at, size: c.size, floating: !!c.floating })
+        var t = Snap.flyAway({ x: c.at[0], y: c.at[1], width: c.size[0], height: c.size[1] }, screen, bounds, 120)
+        var w = '"address:0x' + String(c.address).replace(/^0x/, "") + '"'
+        if (!c.floating) {
+          cmds.push('dispatch hl.dsp.window.float({ action = "enable", window = ' + w + ' })')
+          cmds.push('dispatch hl.dsp.window.resize({ x = ' + c.size[0] + ', y = ' + c.size[1] + ', window = ' + w + ' })')
+          cmds.push('dispatch hl.dsp.window.move({ x = ' + c.at[0] + ', y = ' + c.at[1] + ', window = ' + w + ' })')
+        }
+        cmds.push('dispatch hl.dsp.window.move({ x = ' + Math.round(t.x) + ', y = ' + Math.round(t.y) + ', window = ' + w + ' })')
+      }
+      if (!keep.length) return
+      root.setHidden(ws, { focus: active && active.address ? String(active.address) : "", wins: keep })
+      root.flyOffAt = Date.now()
+      root.log("fly off " + keep.length + " windows on ws " + ws)
+      root.dispatch(cmds.join("; "))
+    })
+  }
+
+  function bringBack(ws) {
+    var entry = hiddenByWs[String(ws)]
+    if (!entry) return
+    setHidden(ws, null)
+    hyprJson("clients", function(clients) {
+      var alive = ({})
+      if (Array.isArray(clients)) for (var i = 0; i < clients.length; i++) alive[String(clients[i].address)] = true
+      var cmds = []
+      for (var j = 0; j < entry.wins.length; j++) {
+        var s = entry.wins[j]
+        if (!alive[s.address]) continue                        // closed while away
+        var w = '"address:0x' + s.address.replace(/^0x/, "") + '"'
+        cmds.push('dispatch hl.dsp.window.move({ x = ' + s.at[0] + ', y = ' + s.at[1] + ', window = ' + w + ' })')
+        if (!s.floating) cmds.push('dispatch hl.dsp.window.float({ action = "disable", window = ' + w + ' })')
+      }
+      if (entry.focus && alive[entry.focus])
+        cmds.push('dispatch hl.dsp.focus({ window = "address:0x' + entry.focus.replace(/^0x/, "") + '" })')
+      root.log("bring back " + entry.wins.length + " windows on ws " + ws)
+      if (cmds.length) root.dispatch(cmds.join("; "))
+    })
+  }
+
+  // Focusing a window that is away (Alt+Tab, clicking it in the dock) brings
+  // the whole set back, like Windows' show desktop.
+  function peekFocus(addr) {
+    // Moving windows away can make Hyprland re-announce focus; ignore focus
+    // events for a moment after a fly-off so they don't bounce straight back.
+    if (Date.now() - flyOffAt < 800) return
+    for (var ws in hiddenByWs) {
+      var wins = hiddenByWs[ws].wins
+      for (var i = 0; i < wins.length; i++) {
+        if (wins[i].address === addr) {
+          var entry = hiddenByWs[ws]
+          entry.focus = addr
+          return bringBack(ws)
+        }
+      }
+    }
+  }
+
   // ------------------------------------------------------------ socket2
   // socat line-buffered on a unix socket; setpriv pdeathsig so the reader
   // dies with the shell instead of lingering across restarts.
@@ -380,10 +517,14 @@ Item {
         var ev = Snap.parseEvent(line)
         if (!ev) return
         if (ev.name === "custom") {
+          var click = Snap.parseDesktopClick(ev.data)
+          if (click) return root.desktopClick(click.x, click.y, false)
           var drag = Snap.parseDrag(ev.data)
           if (!drag) return
           if (drag.phase === "start") root.beginDrag(drag.address)
           else root.endDrag()
+        } else if (ev.name === "activewindowv2") {
+          root.peekFocus("0x" + String(ev.data).replace(/^0x/, ""))
         } else if (ev.name === "closewindow" && root.dragging && ev.data === root.dragAddress.replace(/^0x/, "")) {
           root.endDrag()
         }
@@ -406,6 +547,13 @@ Item {
       return JSON.stringify({ width: root.pickerWidth, height: root.pickerHeight, top: root.pickerTopMargin })
     }
     function ping(): string { return "ok" }
+    // Show desktop on the monitor under the pointer, without the click check
+    // (for a keyboard bind). Same toggle as Super+click on the desktop.
+    function desktop(): string {
+      root.hyprJson("cursorpos", function(cur) { if (cur) root.desktopClick(cur.x, cur.y, true) })
+      return "ok"
+    }
+    function peek(): string { return JSON.stringify(root.hiddenByWs) }
   }
   property var trace: []
   function log(m) { trace.push(m); if (trace.length > 30) trace.shift(); trace = trace.slice() }
