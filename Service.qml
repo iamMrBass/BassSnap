@@ -369,7 +369,8 @@ Item {
       assistModel.clear()
       for (var i = 0; i < assist.candidates.length; i++) {
         var c = assist.candidates[i]
-        assistModel.append({ address: c.address, title: c.title, appClass: c.class })
+        assistModel.append({ address: c.address, title: c.title, appClass: c.class,
+                             aspect: c.size[1] > 0 ? c.size[0] / c.size[1] : 1.6 })
       }
       assistTileRect = assist.zones[0].rect
       tileSwap.stop()
@@ -386,12 +387,17 @@ Item {
     for (var k = 0; k < assist.candidates.length; k++) keep[assist.candidates[k].address] = true
     for (var r = assistModel.count - 1; r >= 0; r--) if (!keep[assistModel.get(r).address]) assistModel.remove(r)
   }
+  // Tile metrics, shared by the layout and the tile itself.
+  readonly property int assistHeader: Style.space(36)
+  readonly property int assistInner: Style.space(10)
   readonly property var assistTiles: {
     if (!assistView || !assistTileRect) return []
     var a = assistView.area
-    return Snap.assistGrid(assistTileRect, assistModel.count, {
-      pad: Math.round(a.height * 0.035), gap: Math.round(a.height * 0.014),
-      ratio: 0.68, maxWidth: Math.round(a.width * 0.17)
+    var aspects = []
+    for (var i = 0; i < assistModel.count; i++) aspects.push(assistModel.get(i).aspect)
+    return Snap.assistFlow(assistTileRect, aspects, {
+      pad: Math.round(a.height * 0.04), gap: Math.round(a.height * 0.012),
+      header: assistHeader, inner: assistInner, maxPreview: Math.round(a.height * 0.24)
     })
   }
 
@@ -955,7 +961,7 @@ Item {
           width: Math.max(0, modelData.rect.width - 12)
           height: Math.max(0, modelData.rect.height - 12)
           radius: Style.cornerRadius
-          color: Util.alpha(Commons.Color.background, current ? 0.84 : 0.70)
+          color: Util.alpha(Commons.Color.background, current ? 0.96 : 0.80)
           border.color: current ? Commons.Color.accent : Util.alpha(Commons.Color.foreground, 0.16)
           border.width: 2
           opacity: open ? 1 : 0
@@ -985,27 +991,28 @@ Item {
             required property string address
             required property string title
             required property string appClass
+            required property real aspect
             required property int index
             readonly property var box: root.assistTiles[index] || ({ x: 0, y: 0, width: 0, height: 0 })
             readonly property bool hot: root.assistHover === address
-            readonly property int pad: Style.space(10)
-            readonly property int headerHeight: Math.max(Style.space(28), Math.round(height * 0.12))
             x: box.x - assistWindow.ox
             y: box.y - assistWindow.oy
             width: box.width
             height: box.height
             radius: Style.cornerRadius
-            color: hot ? Util.alpha(Commons.Color.accent, 0.20) : Util.alpha(Commons.Color.popups.background, 0.98)
-            border.color: hot ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.22)
+            // Solid, so nothing behind shows through, hovered or not.
+            color: hot ? Qt.tint(Commons.Color.popups.background, Util.alpha(Commons.Color.accent, 0.16)) : Commons.Color.popups.background
+            border.color: hot ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.18)
             border.width: hot ? 2 : 1
             Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
             Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
+            // Header: icon and title, one size on every tile.
             Image {
               id: appIcon
-              x: tile.pad
-              y: Math.round((tile.headerHeight - height) / 2) + 2
-              width: Math.round(tile.headerHeight * 0.6)
+              x: root.assistInner
+              y: Math.round((root.assistHeader - height) / 2)
+              width: Style.space(20)
               height: width
               sourceSize.width: width
               sourceSize.height: height
@@ -1016,7 +1023,7 @@ Item {
               anchors.left: appIcon.right
               anchors.leftMargin: Style.space(8)
               anchors.right: parent.right
-              anchors.rightMargin: tile.pad
+              anchors.rightMargin: root.assistInner
               anchors.verticalCenter: appIcon.verticalCenter
               text: tile.title
               textFormat: Text.PlainText
@@ -1024,29 +1031,27 @@ Item {
               maximumLineCount: 1
               color: Commons.Color.popups.text
               font.family: Style.font.family
-              font.pixelSize: Math.max(10, Math.min(Style.font.title, Math.round(tile.headerHeight * 0.42)))
+              font.pixelSize: Style.font.title
             }
 
-            // Picture of the window, kept to its own shape, same margin on
-            // every side. A still, taken as the tile appears.
+            // Picture of the window. The tile is shaped like the window, so
+            // the picture fills this box edge to edge: same margin left,
+            // right and bottom, and every picture starts right under its title.
             Item {
               id: shotArea
-              x: tile.pad
-              y: tile.headerHeight + 2
-              width: tile.width - tile.pad * 2
-              height: tile.height - y - tile.pad
+              x: root.assistInner
+              y: root.assistHeader
+              width: tile.width - root.assistInner * 2
+              height: tile.height - root.assistHeader - root.assistInner
+              clip: true
               Rectangle {
-                visible: shot.hasContent
-                anchors.fill: shot
-                anchors.margins: -1
-                color: "transparent"
-                border.color: Util.alpha(Commons.Color.popups.text, 0.22)
-                border.width: 1
-                z: 1
+                anchors.fill: parent
+                color: Util.alpha(Commons.Color.popups.text, 0.05)
               }
               ScreencopyView {
                 id: shot
-                anchors.centerIn: parent
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.top: parent.top
                 captureSource: root.toplevelFor(tile.address)
                 paintCursor: false
                 constraintSize: Qt.size(shotArea.width, shotArea.height)
@@ -1057,7 +1062,7 @@ Item {
               Image {
                 anchors.centerIn: parent
                 visible: !shot.hasContent
-                width: Math.round(Math.min(shotArea.width, shotArea.height) * 0.45)
+                width: Math.round(Math.min(shotArea.width, shotArea.height) * 0.4)
                 height: width
                 sourceSize.width: width
                 sourceSize.height: height

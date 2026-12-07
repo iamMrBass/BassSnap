@@ -339,3 +339,78 @@ function assistGrid(rect, n, opts) {
   }
   return tiles
 }
+
+// Lay tiles out in centred rows where every tile has the same height and a
+// width that follows its window's shape, so each preview fills its tile with
+// the same margin all round (no letterbox bands). `aspects` = width / height
+// per window. A tile is `header` tall above its preview and has `inner` px
+// around it. Rows are balanced, and the preview height is the largest that
+// fits, up to `maxPreview`.
+function assistFlow(rect, aspects, opts) {
+  var o = opts || {}
+  var pad = o.pad === undefined ? 32 : o.pad
+  var gap = o.gap === undefined ? 20 : o.gap
+  var header = o.header === undefined ? 34 : o.header
+  var inner = o.inner === undefined ? 10 : o.inner
+  var maxPreview = o.maxPreview === undefined ? 480 : o.maxPreview
+  var lo = o.minAspect === undefined ? 0.7 : o.minAspect
+  var hi = o.maxAspect === undefined ? 2.2 : o.maxAspect
+  var n = (aspects || []).length
+  if (!n) return []
+  var W = rect.width - pad * 2, H = rect.height - pad * 2
+  var a = []
+  for (var i = 0; i < n; i++) {
+    var v = Number(aspects[i])
+    a.push(Math.min(hi, Math.max(lo, v > 0 ? v : 1.6)))
+  }
+  function widths(ph) { return a.map(function(x) { return Math.round(x * ph) + inner * 2 }) }
+  // Greedy wrap at `limit`; returns rows of indexes, or null if a tile is wider than the limit.
+  function wrap(ws, limit) {
+    var rows = [[]], used = 0
+    for (var i = 0; i < ws.length; i++) {
+      if (ws[i] > limit) return null
+      var need = (rows[rows.length - 1].length ? gap : 0) + ws[i]
+      if (used + need > limit && rows[rows.length - 1].length) { rows.push([]); used = 0; need = ws[i] }
+      rows[rows.length - 1].push(i)
+      used += need
+    }
+    return rows
+  }
+  function fits(ph) {
+    var rows = wrap(widths(ph), W)
+    if (!rows) return null
+    var th = header + ph + inner
+    return rows.length * th + gap * (rows.length - 1) <= H ? rows : null
+  }
+  var best = 0
+  for (var a0 = 24, b0 = Math.max(24, Math.floor(maxPreview)); a0 <= b0;) {
+    var mid = Math.floor((a0 + b0) / 2)
+    if (fits(mid)) { best = mid; a0 = mid + 1 } else b0 = mid - 1
+  }
+  if (!best) best = 24
+  var ws = widths(best)
+  var rows = wrap(ws, W) || [ws.map(function(_, i) { return i })]
+  // Balance: the narrowest wrap limit that keeps the same number of rows.
+  var count = rows.length
+  for (var l = 0, r = W; l <= r;) {
+    var m = Math.floor((l + r) / 2)
+    var t = wrap(ws, m)
+    if (t && t.length <= count) { rows = t; r = m - 1 } else l = m + 1
+  }
+  var th = header + best + inner
+  var totalH = rows.length * th + gap * (rows.length - 1)
+  var y = rect.y + Math.round((rect.height - totalH) / 2)
+  var tiles = []
+  for (var ri = 0; ri < rows.length; ri++) {
+    var rowW = 0
+    for (var c = 0; c < rows[ri].length; c++) rowW += ws[rows[ri][c]] + (c ? gap : 0)
+    var x = rect.x + Math.round((rect.width - rowW) / 2)
+    for (var c2 = 0; c2 < rows[ri].length; c2++) {
+      var idx = rows[ri][c2]
+      tiles[idx] = { x: x, y: y, width: ws[idx], height: th }
+      x += ws[idx] + gap
+    }
+    y += th + gap
+  }
+  return tiles
+}

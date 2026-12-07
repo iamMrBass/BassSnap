@@ -128,7 +128,7 @@ try:
         if len(mine()) == 3: break
         time.sleep(0.1)
     def scatter():
-        place("bsas1", 1400, 300, 900, 600); place("bsas2", 2500, 1100, 800, 600); place("bsas3", 600, 1200, 700, 500)
+        place("bsas1", 1400, 300, 900, 600); place("bsas2", 2500, 1100, 1100, 520); place("bsas3", 600, 1200, 620, 700)
         time.sleep(0.7)
     scatter()
     D = Dev()

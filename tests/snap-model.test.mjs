@@ -301,4 +301,40 @@ test("pickerCellAt returns the cell with its layout", () => {
   assert.equal(M.pickerCellAt(cells, -1, -1), null)
 })
 
+test("assistFlow: same-height tiles shaped like their windows, inside the zone, no overlap", () => {
+  const zone = { x: 1920, y: 0, width: 1920, height: 1068 }
+  const o = { pad: 40, gap: 24, header: 34, inner: 10, maxPreview: 480 }
+  for (const aspects of [[1.78], [1.78, 1.33], [1.78, 1.9, 0.9, 1.6], [3.4, 0.3, 1, 1, 1, 1, 1.78], Array(16).fill(1.6)]) {
+    const tiles = M.assistFlow(zone, aspects, o)
+    assert.equal(tiles.length, aspects.length)
+    for (const [i, t] of tiles.entries()) {
+      assert.ok(t.x >= zone.x + 40 && t.x + t.width <= zone.x + zone.width - 40, `x ${aspects.length}/${i}`)
+      assert.ok(t.y >= zone.y + 40 && t.y + t.height <= zone.y + zone.height - 40, `y ${aspects.length}/${i}`)
+      assert.equal(t.height, tiles[0].height)
+      // the preview box keeps the window's shape (clamped to 0.7 .. 2.2)
+      const ph = t.height - 34 - 10, pw = t.width - 20
+      const want = Math.min(2.2, Math.max(0.7, aspects[i]))
+      assert.ok(Math.abs(pw / ph - want) < 0.03, `shape ${pw}/${ph} vs ${want}`)
+    }
+    for (let i = 0; i < tiles.length; i++) for (let j = i + 1; j < tiles.length; j++) {
+      const a = tiles[i], b = tiles[j]
+      assert.ok(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, "overlap")
+    }
+  }
+  eq(M.assistFlow(zone, [], o), [])
+})
+
+test("assistFlow: four windows in a quarter make two balanced rows and use the space", () => {
+  const zone = { x: 0, y: 0, width: 1920, height: 1068 }
+  const tiles = M.assistFlow(zone, [1.78, 1.78, 1.78, 1.78], { pad: 40, gap: 24, header: 34, inner: 10, maxPreview: 480 })
+  const rows = [...new Set(tiles.map(t => t.y))]
+  assert.equal(rows.length, 2)
+  assert.equal(tiles.filter(t => t.y === rows[0]).length, 2)
+  const used = tiles[3].y + tiles[3].height - tiles[0].y
+  assert.ok(used > 0.85 * (1068 - 80), `uses the height: ${used}`)
+  // rows are centred: same left and right margin
+  const left = Math.min(...tiles.map(t => t.x)), right = 1920 - Math.max(...tiles.map(t => t.x + t.width))
+  assert.ok(Math.abs(left - right) <= 1)
+})
+
 console.log(`\n${passed} passed`)
