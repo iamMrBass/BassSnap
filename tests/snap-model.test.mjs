@@ -226,6 +226,42 @@ test("assistPlan ignores other workspaces, hidden, pinned and fullscreen windows
   assert.equal(M.assistPlan(big, "left", -1, "0xa", [filling("0xa", "left")], "1", {}, D), null)
 })
 
+test("assistPlan: a window in the left half takes both left quarters", () => {
+  // his case: left half held, top-right held, a window dropped bottom-right -> nothing to offer
+  const clients = [filling("0xa", "bottom-right"), filling("0xb", "left"), filling("0xc", "top-right"), win("0xd", 2354, 1287, 1100, 760)]
+  assert.equal(M.assistPlan(big, "bottom-right", -1, "0xa", clients, "1", {}, D), null)
+  // top-right free -> only that is offered, and the left-half window is not a candidate
+  const plan = M.assistPlan(big, "bottom-right", -1, "0xa", [clients[0], clients[1], clients[3]], "1", {}, D)
+  eq(plan.zones.map(z => z.zone), ["top-right"])
+  eq(plan.candidates.map(c => c.address), ["0xd"])
+})
+
+test("assistPlan: two quarters take a half; one quarter takes half of it too", () => {
+  const two = [filling("0xa", "right"), filling("0xb", "top-left"), filling("0xc", "bottom-left"), win("0xd", 900, 300, 800, 600)]
+  assert.equal(M.assistPlan(big, "right", -1, "0xa", two, "1", {}, D), null)
+  const one = [filling("0xa", "right"), filling("0xb", "top-left"), win("0xd", 900, 300, 800, 600)]
+  assert.equal(M.assistPlan(big, "right", -1, "0xa", one, "1", {}, D), null)
+})
+
+test("assistPlan: loose and maximized windows do not take a zone, and are offered", () => {
+  const maxed = filling("0xb", "maximize")
+  const loose = win("0xc", 2000, 100, 1700, 1900)          // big, but not snapped anywhere
+  const plan = M.assistPlan(big, "left", -1, "0xa", [filling("0xa", "left"), maxed, loose], "1", {}, D)
+  eq(plan.zones.map(z => z.zone), ["right"])
+  eq(plan.candidates.map(c => c.address).sort(), ["0xb", "0xc"])
+  // a window snapped underneath the one just snapped is still offered the other side
+  const under = M.assistPlan(big, "left", -1, "0xa", [filling("0xa", "left"), filling("0xb", "left")], "1", {}, D)
+  eq(under.candidates.map(c => c.address), ["0xb"])
+})
+
+test("placedZone and overlapArea", () => {
+  assert.equal(M.placedZone(big, M.snapRect(big, "left-third"), 12), "left-third")
+  assert.equal(M.placedZone(big, M.snapRect(big, "maximize"), 12), null)
+  assert.equal(M.placedZone(big, { x: 300, y: 300, width: 900, height: 600 }, 12), null)
+  assert.equal(M.overlapArea({ x: 0, y: 0, width: 10, height: 10 }, { x: 5, y: 5, width: 10, height: 10 }), 25)
+  assert.equal(M.overlapArea({ x: 0, y: 0, width: 10, height: 10 }, { x: 10, y: 0, width: 10, height: 10 }), 0)
+})
+
 test("assistGrid keeps every tile inside the zone, same size, no overlap", () => {
   const zone = { x: 1920, y: 0, width: 1920, height: 2136 }
   for (const n of [1, 2, 3, 4, 5, 7, 12, 30]) {

@@ -232,12 +232,31 @@ function sameRect(a, b, tol) {
     && Math.abs(a.width - b.width) <= tol && Math.abs(a.height - b.height) <= tol
 }
 
+// Zones a window can be parked in. A window sitting in one of these counts as
+// "placed": it holds that space. Maximized and centred windows do not.
+var PLACE_ZONES = ["left", "right", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right",
+  "left-third", "center-third", "right-third", "left-two-thirds", "right-two-thirds"]
+
+function placedZone(area, outer, tol) {
+  for (var i = 0; i < PLACE_ZONES.length; i++)
+    if (sameRect(outer, snapRect(area, PLACE_ZONES[i]), tol)) return PLACE_ZONES[i]
+  return null
+}
+
+function overlapArea(a, b) {
+  var w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)
+  var h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)
+  return w > 0 && h > 0 ? w * h : 0
+}
+
 // What to offer after `snapped` (address) landed in `zone`.
 //   clients   hyprctl clients; only those on workspace `wsName` count
 //   deco      address -> [l, t, r, b]; missing = `fallback`
 // Returns null when there is nothing to do, else
 //   { zones: [{ zone, rect }], candidates: [{ address, title, class, at, size, floating }] }
-// Zones another window already fills are left out, and so are those windows.
+// A zone is taken, and not offered, when windows already placed in a snap
+// zone cover half of it or more: a window in the left half takes both left
+// quarters. The windows holding a taken zone are not offered either.
 // Candidates are ordered most recently used first.
 function assistPlan(area, zone, layoutIndex, snapped, clients, wsName, deco, fallback) {
   var layout = layoutFor(zone, layoutIndex)
@@ -251,27 +270,28 @@ function assistPlan(area, zone, layoutIndex, snapped, clients, wsName, deco, fal
     if (!c.workspace || String(c.workspace.name) !== String(wsName)) continue
     if (!Array.isArray(c.at) || !Array.isArray(c.size) || !(c.size[0] > 1 && c.size[1] > 1)) continue
     if (!c.title && !c.class) continue
-    wins.push(c)
+    var o = outerRect(c, (deco && deco[c.address]) || fb)
+    wins.push({ client: c, outer: o, placed: placedZone(area, o, 12) !== null })
   }
-  var taken = {}
+  var holding = {}
   var zones = []
   for (var z = 0; z < layout.length; z++) {
     if (layout[z] === zone) continue
     var rect = snapRect(area, layout[z])
-    var filled = false
-    for (var w = 0; w < wins.length && !filled; w++) {
-      if (taken[wins[w].address]) continue
-      if (sameRect(outerRect(wins[w], (deco && deco[wins[w].address]) || fb), rect, 12)) {
-        taken[wins[w].address] = true
-        filled = true
-      }
+    var size = rect.width * rect.height
+    var covered = 0, holders = []
+    for (var w = 0; w < wins.length; w++) {
+      if (!wins[w].placed) continue
+      var part = overlapArea(wins[w].outer, rect) / size
+      if (part >= 0.25) { covered += part; holders.push(wins[w].client.address) }
     }
-    if (!filled) zones.push({ zone: layout[z], rect: rect })
+    if (covered >= 0.5) for (var h = 0; h < holders.length; h++) holding[holders[h]] = true
+    else zones.push({ zone: layout[z], rect: rect })
   }
   var candidates = []
   for (var k = 0; k < wins.length; k++) {
-    var x = wins[k]
-    if (taken[x.address]) continue
+    var x = wins[k].client
+    if (holding[x.address]) continue
     candidates.push({ address: String(x.address), title: String(x.title || x.class || ""), class: String(x.class || ""),
                       at: x.at, size: x.size, floating: !!x.floating, order: Number(x.focusHistoryID) || 0 })
   }

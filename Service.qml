@@ -345,10 +345,14 @@ Item {
   property var assist: null         // { screenName, area, zones: [{zone, rect}], candidates: [...] }
   property int assistGeneration: 0
   property string assistHover: ""
+  // What is drawn. Follows `assist`, but keeps the last one while it fades out.
+  property var assistView: null
+  property bool assistGlide: false     // the highlighted zone glides only between picks
+  onAssistChanged: if (assist) assistView = assist
   readonly property var assistTiles: {
-    if (!assist) return []
-    var a = assist.area
-    return Snap.assistGrid(assist.zones[0].rect, assist.candidates.length, {
+    if (!assistView) return []
+    var a = assistView.area
+    return Snap.assistGrid(assistView.zones[0].rect, assistView.candidates.length, {
       pad: Math.round(a.height * 0.035), gap: Math.round(a.height * 0.014),
       ratio: 0.68, maxWidth: Math.round(a.width * 0.17)
     })
@@ -376,6 +380,7 @@ Item {
         var plan = Snap.assistPlan(p.area, p.zone, p.layout, p.addr, clients, ws, deco || {}, [0, 0, 0, 0])
         if (!plan) return
         root.assistHover = ""
+        root.assistGlide = false
         root.assist = { screenName: p.screenName, area: p.area, zones: plan.zones, candidates: plan.candidates.slice(0, 16) }
         root.log("assist: " + plan.zones.length + " zone(s), " + plan.candidates.length + " window(s)")
       })
@@ -417,6 +422,7 @@ Item {
     })
     var zones = a.zones.slice(1)
     assistHover = ""
+    assistGlide = true
     if (zones.length && rest.length) assist = { screenName: a.screenName, area: a.area, zones: zones, candidates: rest }
     else { assist = null; root.log("assist done") }
     return true
@@ -816,14 +822,16 @@ Item {
 
   // ---------------------------------------------------------- snap assist
   // Takes clicks and Escape while it is showing; the snapped window stays
-  // fully visible, the zones still on offer are dimmed.
+  // fully visible, the zones still on offer are dimmed. Everything fades in
+  // and out, the highlighted zone glides to the next one after a pick, and the
+  // tiles rise in one after another.
   OverlayWindow {
     id: assistWindow
-    shown: root.assist !== null
+    shown: root.assist !== null || fader.opacity > 0.001
     WlrLayershell.namespace: "bassnap-assist"
 
     readonly property var wantScreen: {
-      var name = root.assist ? root.assist.screenName : ""
+      var name = root.assistView ? root.assistView.screenName : ""
       for (var i = 0; i < Quickshell.screens.length; i++)
         if (String(Quickshell.screens[i].name) === name) return Quickshell.screens[i]
       return null
@@ -835,6 +843,7 @@ Item {
 
     MouseArea {
       anchors.fill: parent
+      enabled: root.assist !== null
       acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
       onClicked: root.closeAssist("clicked away")
     }
@@ -847,115 +856,153 @@ Item {
       }
     }
 
-    // Every zone still on offer. The first one is being filled now.
-    Repeater {
-      model: root.assist ? root.assist.zones : []
-      Rectangle {
-        required property var modelData
-        required property int index
-        readonly property bool current: index === 0
-        x: modelData.rect.x - assistWindow.ox + 6
-        y: modelData.rect.y - assistWindow.oy + 6
-        width: Math.max(0, modelData.rect.width - 12)
-        height: Math.max(0, modelData.rect.height - 12)
-        radius: Style.cornerRadius
-        color: Util.alpha(Commons.Color.background, current ? 0.88 : 0.62)
-        border.color: current ? Commons.Color.accent : Util.alpha(Commons.Color.foreground, 0.35)
-        border.width: 2
+    Item {
+      id: fader
+      anchors.fill: parent
+      opacity: root.assist !== null ? 1 : 0
+      Behavior on opacity { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
+      onOpacityChanged: if (opacity === 0 && root.assist === null) root.assistView = null
+
+      // Zones waiting their turn.
+      Repeater {
+        model: root.assistView ? root.assistView.zones.slice(1) : []
+        Rectangle {
+          required property var modelData
+          x: modelData.rect.x - assistWindow.ox + 6
+          y: modelData.rect.y - assistWindow.oy + 6
+          width: Math.max(0, modelData.rect.width - 12)
+          height: Math.max(0, modelData.rect.height - 12)
+          radius: Style.cornerRadius
+          color: Util.alpha(Commons.Color.background, 0.62)
+          border.color: Util.alpha(Commons.Color.foreground, 0.35)
+          border.width: 2
+        }
       }
-    }
 
-    // The open windows, as tiles inside the zone being filled.
-    Repeater {
-      model: root.assist ? root.assist.candidates : []
+      // The zone being filled now. Glides to the next zone after a pick.
       Rectangle {
-        id: tile
-        required property var modelData
-        required property int index
-        readonly property var box: root.assistTiles[index] || ({ x: 0, y: 0, width: 0, height: 0 })
-        readonly property bool hot: root.assistHover === modelData.address
-        readonly property int headerHeight: Math.max(Style.space(26), Math.round(height * 0.13))
-        x: box.x - assistWindow.ox
-        y: box.y - assistWindow.oy
-        width: box.width
-        height: box.height
+        id: currentZone
+        readonly property var rect: root.assistView ? root.assistView.zones[0].rect : ({ x: 0, y: 0, width: 0, height: 0 })
+        x: rect.x - assistWindow.ox + 6
+        y: rect.y - assistWindow.oy + 6
+        width: Math.max(0, rect.width - 12)
+        height: Math.max(0, rect.height - 12)
         radius: Style.cornerRadius
-        color: hot ? Util.alpha(Commons.Color.accent, 0.22) : Util.alpha(Commons.Color.popups.background, 0.97)
-        border.color: hot ? Commons.Color.accent : Commons.Color.popups.border
-        border.width: hot ? 2 : 1
-        Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+        color: Util.alpha(Commons.Color.background, 0.9)
+        border.color: Commons.Color.accent
+        border.width: 2
+        Behavior on x { enabled: root.assistGlide; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        Behavior on y { enabled: root.assistGlide; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        Behavior on width { enabled: root.assistGlide; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        Behavior on height { enabled: root.assistGlide; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+      }
 
-        Image {
-          id: appIcon
-          x: Style.space(10)
-          y: Math.round((tile.headerHeight - height) / 2) + 2
-          width: Math.round(tile.headerHeight * 0.62)
-          height: width
-          sourceSize.width: width
-          sourceSize.height: height
-          source: root.iconFor(tile.modelData.class)
-          asynchronous: true
-        }
-        Text {
-          anchors.left: appIcon.right
-          anchors.leftMargin: Style.space(8)
-          anchors.right: parent.right
-          anchors.rightMargin: Style.space(10)
-          anchors.verticalCenter: appIcon.verticalCenter
-          text: tile.modelData.title
-          textFormat: Text.PlainText
-          elide: Text.ElideRight
-          maximumLineCount: 1
-          color: Commons.Color.popups.text
-          font.family: Style.font.family
-          font.pixelSize: Math.max(10, Math.min(Style.font.title, Math.round(tile.headerHeight * 0.42)))
-        }
+      // The open windows, as tiles inside the zone being filled.
+      Repeater {
+        model: root.assistView ? root.assistView.candidates : []
+        Rectangle {
+          id: tile
+          required property var modelData
+          required property int index
+          readonly property var box: root.assistTiles[index] || ({ x: 0, y: 0, width: 0, height: 0 })
+          readonly property bool hot: root.assistHover === modelData.address
+          readonly property int headerHeight: Math.max(Style.space(26), Math.round(height * 0.13))
+          property real enter: 0                       // 0 -> 1 as the tile rises in
+          property real lift: hot ? 1 : 0              // 0 -> 1 under the pointer
+          Behavior on lift { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+          SequentialAnimation {
+            running: true
+            PauseAnimation { duration: Math.min(tile.index * 28, 220) }
+            NumberAnimation { target: tile; property: "enter"; to: 1; duration: 200; easing.type: Easing.OutCubic }
+          }
+          x: box.x - assistWindow.ox
+          y: box.y - assistWindow.oy + (1 - enter) * 14
+          width: box.width
+          height: box.height
+          opacity: enter
+          scale: (0.96 + 0.04 * enter) * (1 + 0.025 * lift)
+          radius: Style.cornerRadius
+          color: hot ? Util.alpha(Commons.Color.accent, 0.22) : Util.alpha(Commons.Color.popups.background, 0.97)
+          border.color: hot ? Commons.Color.accent : Commons.Color.popups.border
+          border.width: hot ? 2 : 1
+          Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
+          Behavior on border.color { ColorAnimation { duration: 130 } }
 
-        // Live picture of the window, kept to its own shape.
-        Item {
-          id: shotArea
-          x: Style.space(8)
-          y: tile.headerHeight + 2
-          width: tile.width - Style.space(16)
-          height: tile.height - y - Style.space(8)
-          Rectangle {
-            visible: shot.hasContent
-            anchors.fill: shot
-            anchors.margins: -1
-            color: "transparent"
-            border.color: Util.alpha(Commons.Color.popups.text, 0.35)
-            border.width: 1
-            z: 1
-          }
-          ScreencopyView {
-            id: shot
-            anchors.centerIn: parent
-            captureSource: root.toplevelFor(tile.modelData.address)
-            live: true
-            paintCursor: false
-            constraintSize: Qt.size(shotArea.width, shotArea.height)
-          }
-          // No picture available: show the app icon large instead.
           Image {
-            anchors.centerIn: parent
-            visible: !shot.hasContent
-            width: Math.round(Math.min(shotArea.width, shotArea.height) * 0.45)
+            id: appIcon
+            x: Style.space(10)
+            y: Math.round((tile.headerHeight - height) / 2) + 2
+            width: Math.round(tile.headerHeight * 0.62)
             height: width
             sourceSize.width: width
             sourceSize.height: height
-            source: appIcon.source
+            source: root.iconFor(tile.modelData.class)
             asynchronous: true
           }
-        }
+          Text {
+            anchors.left: appIcon.right
+            anchors.leftMargin: Style.space(8)
+            anchors.right: parent.right
+            anchors.rightMargin: Style.space(10)
+            anchors.verticalCenter: appIcon.verticalCenter
+            text: tile.modelData.title
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            maximumLineCount: 1
+            color: Commons.Color.popups.text
+            font.family: Style.font.family
+            font.pixelSize: Math.max(10, Math.min(Style.font.title, Math.round(tile.headerHeight * 0.42)))
+          }
 
-        MouseArea {
-          anchors.fill: parent
-          hoverEnabled: true
-          acceptedButtons: Qt.LeftButton
-          cursorShape: Qt.PointingHandCursor
-          onEntered: root.assistHover = tile.modelData.address
-          onExited: if (root.assistHover === tile.modelData.address) root.assistHover = ""
-          onClicked: root.pickAssist(tile.modelData.address)
+          // Picture of the window, kept to its own shape. A still, taken as the
+          // tile appears: cheap, so many tiles cost nothing while they sit there.
+          Item {
+            id: shotArea
+            x: Style.space(10)
+            y: tile.headerHeight + 4
+            width: tile.width - Style.space(20)
+            height: tile.height - y - Style.space(10)
+            Rectangle {
+              visible: shot.hasContent
+              anchors.fill: shot
+              anchors.margins: -1
+              color: "transparent"
+              border.color: Util.alpha(Commons.Color.popups.text, 0.35)
+              border.width: 1
+              z: 1
+            }
+            ScreencopyView {
+              id: shot
+              anchors.centerIn: parent
+              captureSource: root.toplevelFor(tile.modelData.address)
+              paintCursor: false
+              constraintSize: Qt.size(shotArea.width, shotArea.height)
+              opacity: hasContent ? 1 : 0
+              Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+            }
+            // No picture available: show the app icon large instead.
+            Image {
+              anchors.centerIn: parent
+              visible: !shot.hasContent
+              width: Math.round(Math.min(shotArea.width, shotArea.height) * 0.45)
+              height: width
+              sourceSize.width: width
+              sourceSize.height: height
+              source: appIcon.source
+              asynchronous: true
+            }
+          }
+
+          MouseArea {
+            anchors.fill: parent
+            enabled: root.assist !== null
+            hoverEnabled: true
+            acceptedButtons: Qt.LeftButton
+            cursorShape: Qt.PointingHandCursor
+            onEntered: root.assistHover = tile.modelData.address
+            onExited: if (root.assistHover === tile.modelData.address) root.assistHover = ""
+            onClicked: root.pickAssist(tile.modelData.address)
+          }
         }
       }
     }

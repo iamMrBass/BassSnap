@@ -189,6 +189,23 @@ try:
     else:
         expect("assist opened for the quarter walk", False)
 
+    # 8. taken space is not offered: a window holds the left half, drop one bottom-right
+    place("bsas1", 2300, 300, 900, 600); place("bsas3", 2500, 1300, 700, 500); time.sleep(0.3)
+    l, t, r, b = deco(mine()["bsas2"]["address"])
+    place("bsas2", ax + l, ay + t, aw // 2 - l - r, ah - t - b); time.sleep(0.7)
+    D.drag(*titlebar("bsas1"), ax + aw - 3, ay + ah - 3)
+    st = state(); a = st["assist"]
+    expect("drop bottom-right with the left half held: only top-right is offered", bool(a) and a["zones"] == ["top-right"])
+    expect("the window holding the left half is not offered", bool(a) and [c["address"] for c in a["candidates"]] == [mine()["bsas3"]["address"]])
+    time.sleep(0.5); shot("6-taken-left-half")
+    if a:
+        D.click(*tile_of(st, "bsas3"))
+        expect("pick fills top-right", near(outer(mine()["bsas3"]), TR))
+    # now left half + top-right are held: snapping bottom-right offers nothing at all
+    focus("bsas1"); ipc("snap", "bottom-right"); time.sleep(1.0)
+    expect("every other space taken: no assist", state()["assist"] is None and "bassnap-assist" not in hy("layers"))
+    shot("7-all-taken")
+
     # 7. a new drag while the assist is up closes it
     scatter(); focus("bsas1"); ipc("snap", "left"); time.sleep(1.0)
     expect("assist up before a new drag", state()["assist"] is not None)
