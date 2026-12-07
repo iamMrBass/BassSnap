@@ -175,4 +175,85 @@ test("unionRect covers every monitor", () => {
   assert.equal(M.unionRect([]), null)
 })
 
+// ------------------------------------------------------------ snap assist
+const big = { x: 0, y: 0, width: 3840, height: 2136 }
+const D = [2, 32, 2, 2]
+const win = (address, x, y, w, h, extra = {}) => ({ address, title: address, class: "app", at: [x, y], size: [w, h],
+  floating: true, mapped: true, hidden: false, pinned: false, fullscreen: 0, workspace: { name: "1" }, focusHistoryID: 0, ...extra })
+// a window (with titlebar) filling a zone exactly
+const filling = (address, zone, extra) => {
+  const r = M.insetRect(M.snapRect(big, zone), D)
+  return win(address, r.x, r.y, r.width, r.height, extra)
+}
+
+test("layoutFor: picker layout wins, edges fall back, maximize has none", () => {
+  eq(M.layoutFor("left", -1), ["left", "right"])
+  eq(M.layoutFor("top-right", -1), ["top-left", "top-right", "bottom-left", "bottom-right"])
+  eq(M.layoutFor("left-third", 3), ["left-third", "center-third", "right-third"])
+  eq(M.layoutFor("left-third", 2), ["left-third", "right-two-thirds"])
+  eq(M.layoutFor("left-third", 0), ["left-third", "right-two-thirds"])   // wrong index -> first match
+  eq(M.layoutFor("bottom", -1), ["top", "bottom"])
+  assert.equal(M.layoutFor("maximize", 5), null)
+  assert.equal(M.layoutFor("center", -1), null)
+})
+
+test("assistPlan offers the other half to the other windows, newest first", () => {
+  const clients = [filling("0xa", "left"), win("0xb", 500, 500, 800, 600, { focusHistoryID: 2 }),
+                   win("0xc", 900, 300, 800, 600, { focusHistoryID: 1 })]
+  const plan = M.assistPlan(big, "left", -1, "0xa", clients, "1", {}, D)
+  eq(plan.zones.map(z => z.zone), ["right"])
+  eq(plan.zones[0].rect, { x: 1920, y: 0, width: 1920, height: 2136 })
+  eq(plan.candidates.map(c => c.address), ["0xc", "0xb"])
+})
+
+test("assistPlan skips zones that are already filled, and the windows in them", () => {
+  const clients = [filling("0xa", "top-left"), filling("0xb", "top-right"), win("0xc", 900, 300, 800, 600)]
+  const plan = M.assistPlan(big, "top-left", -1, "0xa", clients, "1", { "0xb": D }, [0, 0, 0, 0])
+  eq(plan.zones.map(z => z.zone), ["bottom-left", "bottom-right"])
+  eq(plan.candidates.map(c => c.address), ["0xc"])
+  // both halves filled -> nothing to offer
+  assert.equal(M.assistPlan(big, "left", -1, "0xa", [filling("0xa", "left"), filling("0xb", "right"), win("0xc", 1, 1, 9, 9)], "1", {}, D), null)
+})
+
+test("assistPlan ignores other workspaces, hidden, pinned and fullscreen windows", () => {
+  const clients = [filling("0xa", "left"), win("0xb", 5, 5, 800, 600, { workspace: { name: "2" } }),
+                   win("0xc", 5, 5, 800, 600, { workspace: { name: "special:minimized" } }),
+                   win("0xd", 5, 5, 800, 600, { hidden: true }), win("0xe", 5, 5, 800, 600, { pinned: true }),
+                   win("0xf", 5, 5, 800, 600, { fullscreen: 2 }), win("0x10", 5, 5, 800, 600, { mapped: false })]
+  assert.equal(M.assistPlan(big, "left", -1, "0xa", clients, "1", {}, D), null)
+  // and no assist for maximize or with no other window
+  assert.equal(M.assistPlan(big, "maximize", 5, "0xa", [filling("0xa", "maximize"), win("0xb", 5, 5, 800, 600)], "1", {}, D), null)
+  assert.equal(M.assistPlan(big, "left", -1, "0xa", [filling("0xa", "left")], "1", {}, D), null)
+})
+
+test("assistGrid keeps every tile inside the zone, same size, no overlap", () => {
+  const zone = { x: 1920, y: 0, width: 1920, height: 2136 }
+  for (const n of [1, 2, 3, 4, 5, 7, 12, 30]) {
+    const tiles = M.assistGrid(zone, n, { pad: 32, gap: 20, ratio: 0.72, maxWidth: 640 })
+    assert.equal(tiles.length, n)
+    for (const t of tiles) {
+      assert.ok(t.x >= zone.x + 32 && t.x + t.width <= zone.x + zone.width - 32, `n=${n} x`)
+      assert.ok(t.y >= zone.y + 32 && t.y + t.height <= zone.y + zone.height - 32, `n=${n} y`)
+      assert.equal(t.width, tiles[0].width)
+      assert.ok(t.width <= 640 && t.width >= 40, `n=${n} width ${t.width}`)
+    }
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const a = tiles[i], b = tiles[j]
+      assert.ok(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, `n=${n} overlap`)
+    }
+  }
+  eq(M.assistGrid(zone, 0), [])
+  // a small quarter on 1080p still fits six windows
+  const small = M.assistGrid({ x: 0, y: 0, width: 960, height: 510 }, 6)
+  assert.ok(small.every(t => t.x >= 0 && t.y >= 0 && t.x + t.width <= 960 && t.y + t.height <= 510))
+})
+
+test("pickerCellAt returns the cell with its layout", () => {
+  const cells = M.pickerCells({ x: 0, y: 0, width: 600, height: 150 })
+  const c = cells.find(k => k.zone === "left-third" && k.layout === 3)
+  const hit = M.pickerCellAt(cells, c.x + 1, c.y + 1)
+  assert.equal(hit.zone, "left-third"); assert.equal(hit.layout, 3)
+  assert.equal(M.pickerCellAt(cells, -1, -1), null)
+})
+
 console.log(`\n${passed} passed`)

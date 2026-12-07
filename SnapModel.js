@@ -199,3 +199,117 @@ function unionRect(rects) {
   }
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
 }
+
+// ------------------------------------------------------------ snap assist
+// After a window is snapped into one zone of a layout, the rest of that layout
+// is offered to the other windows: each still-empty zone shows the open
+// windows as tiles, and picking one snaps it there (like Windows' Snap Assist).
+
+function pickerCellAt(cells, cx, cy) {
+  for (var i = 0; i < cells.length; i++) if (inRect(cells[i], cx, cy)) return cells[i]
+  return null
+}
+
+// The layout a zone belongs to. `layoutIndex` is the picker thumbnail the zone
+// was chosen from; edge and corner snaps pass -1 and get the first layout that
+// has the zone. Layouts with a single zone (maximize) have nothing to assist.
+function layoutFor(zone, layoutIndex) {
+  var found = null
+  if (typeof layoutIndex === "number" && layoutIndex >= 0 && layoutIndex < LAYOUTS.length
+      && LAYOUTS[layoutIndex].indexOf(zone) >= 0) found = LAYOUTS[layoutIndex]
+  else if (zone === "top" || zone === "bottom") found = ["top", "bottom"]
+  else for (var i = 0; i < LAYOUTS.length && !found; i++) if (LAYOUTS[i].indexOf(zone) >= 0) found = LAYOUTS[i]
+  return found && found.length > 1 ? found : null
+}
+
+// A window's rect including its titlebar/border (`e` = [l, t, r, b]).
+function outerRect(win, e) {
+  return { x: win.at[0] - e[0], y: win.at[1] - e[1], width: win.size[0] + e[0] + e[2], height: win.size[1] + e[1] + e[3] }
+}
+
+function sameRect(a, b, tol) {
+  return Math.abs(a.x - b.x) <= tol && Math.abs(a.y - b.y) <= tol
+    && Math.abs(a.width - b.width) <= tol && Math.abs(a.height - b.height) <= tol
+}
+
+// What to offer after `snapped` (address) landed in `zone`.
+//   clients   hyprctl clients; only those on workspace `wsName` count
+//   deco      address -> [l, t, r, b]; missing = `fallback`
+// Returns null when there is nothing to do, else
+//   { zones: [{ zone, rect }], candidates: [{ address, title, class, at, size, floating }] }
+// Zones another window already fills are left out, and so are those windows.
+// Candidates are ordered most recently used first.
+function assistPlan(area, zone, layoutIndex, snapped, clients, wsName, deco, fallback) {
+  var layout = layoutFor(zone, layoutIndex)
+  if (!area || !layout) return null
+  var fb = fallback || [0, 0, 0, 0]
+  var wins = []
+  for (var i = 0; i < (clients || []).length; i++) {
+    var c = clients[i]
+    if (!c || !c.address || String(c.address) === String(snapped)) continue
+    if (c.mapped === false || c.hidden || c.pinned || c.fullscreen) continue
+    if (!c.workspace || String(c.workspace.name) !== String(wsName)) continue
+    if (!Array.isArray(c.at) || !Array.isArray(c.size) || !(c.size[0] > 1 && c.size[1] > 1)) continue
+    if (!c.title && !c.class) continue
+    wins.push(c)
+  }
+  var taken = {}
+  var zones = []
+  for (var z = 0; z < layout.length; z++) {
+    if (layout[z] === zone) continue
+    var rect = snapRect(area, layout[z])
+    var filled = false
+    for (var w = 0; w < wins.length && !filled; w++) {
+      if (taken[wins[w].address]) continue
+      if (sameRect(outerRect(wins[w], (deco && deco[wins[w].address]) || fb), rect, 12)) {
+        taken[wins[w].address] = true
+        filled = true
+      }
+    }
+    if (!filled) zones.push({ zone: layout[z], rect: rect })
+  }
+  var candidates = []
+  for (var k = 0; k < wins.length; k++) {
+    var x = wins[k]
+    if (taken[x.address]) continue
+    candidates.push({ address: String(x.address), title: String(x.title || x.class || ""), class: String(x.class || ""),
+                      at: x.at, size: x.size, floating: !!x.floating, order: Number(x.focusHistoryID) || 0 })
+  }
+  candidates.sort(function(a, b) { return a.order - b.order })
+  if (!zones.length || !candidates.length) return null
+  return { zones: zones, candidates: candidates }
+}
+
+// Lay `n` equal tiles out inside `rect`, as large as fits, centred, with a
+// short last row centred too. Tiles are `ratio` tall per unit of width.
+function assistGrid(rect, n, opts) {
+  var o = opts || {}
+  var pad = o.pad === undefined ? 32 : o.pad
+  var gap = o.gap === undefined ? 20 : o.gap
+  var ratio = o.ratio === undefined ? 0.72 : o.ratio
+  var maxW = o.maxWidth === undefined ? 640 : o.maxWidth
+  if (!(n > 0)) return []
+  var W = rect.width - pad * 2, H = rect.height - pad * 2
+  var best = null
+  for (var cols = 1; cols <= n; cols++) {
+    var rows = Math.ceil(n / cols)
+    var tw = Math.min(maxW, (W - gap * (cols - 1)) / cols)
+    var th = tw * ratio
+    var fitH = (H - gap * (rows - 1)) / rows
+    if (th > fitH) { th = fitH; tw = th / ratio }
+    if (!(tw > 0 && th > 0)) continue
+    if (!best || tw > best.tw + 0.5) best = { cols: cols, rows: rows, tw: Math.floor(tw), th: Math.floor(th) }
+  }
+  if (!best) return []
+  var tiles = []
+  var totalH = best.rows * best.th + gap * (best.rows - 1)
+  var y0 = rect.y + Math.round((rect.height - totalH) / 2)
+  for (var i = 0; i < n; i++) {
+    var row = Math.floor(i / best.cols), col = i % best.cols
+    var inRow = row === best.rows - 1 ? n - row * best.cols : best.cols
+    var rowW = inRow * best.tw + gap * (inRow - 1)
+    var x0 = rect.x + Math.round((rect.width - rowW) / 2)
+    tiles.push({ x: x0 + col * (best.tw + gap), y: y0 + row * (best.th + gap), width: best.tw, height: best.th })
+  }
+  return tiles
+}
