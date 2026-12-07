@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "mrbass.bassnap",
   "name": "BassSnap",
-  "version": "2.1.2",
+  "version": "2.2.0",
   "author": "iamMrBass",
   "license": "MIT",
-  "description": "Windows-style window snapping for Omarchy: drag a window to an edge or corner to snap it to a half or quarter, or to the top for a layout picker with thirds. Live outline preview, keyboard shortcuts with restore, titlebars kept on screen, and Super+click the desktop to show it.",
+  "description": "Windows-style window snapping for Omarchy: drag a window to an edge or corner to snap it to a half or quarter, or to the top for a layout picker with thirds. Snap assist then offers the rest of the layout to your other windows. Live outline preview, keyboard shortcuts with restore, titlebars kept on screen, and Super+click the desktop to show it.",
   "kinds": [
     "service"
   ],

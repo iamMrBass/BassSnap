@@ -2,6 +2,16 @@
 
 All notable changes to BassSnap. Versions follow [Semantic Versioning](https://semver.org).
 
+## [2.2.0] - 2026-12-07
+
+### Added
+- **Snap assist:** after you snap a window, the rest of that layout is offered to your
+  other windows. The empty zone shows them as live tiles; click one and it snaps there,
+  then the next empty zone is offered. Click anywhere else or press <kbd>Esc</kbd> and it
+  goes away without moving anything. Works after edge, corner, picker and keyboard snaps.
+  Zones that already hold a window are skipped.
+- `omarchy-shell mrbass.bassnap assistDismiss` and `assistPick <address>`.
+
 ## [2.1.2] - 2026-12-06
 
 ### Fixed

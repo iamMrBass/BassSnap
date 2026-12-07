@@ -859,7 +859,7 @@ Item {
         width: Math.max(0, modelData.rect.width - 12)
         height: Math.max(0, modelData.rect.height - 12)
         radius: Style.cornerRadius
-        color: Util.alpha(Commons.Color.background, current ? 0.78 : 0.55)
+        color: Util.alpha(Commons.Color.background, current ? 0.88 : 0.62)
         border.color: current ? Commons.Color.accent : Util.alpha(Commons.Color.foreground, 0.35)
         border.width: 2
       }
@@ -918,6 +918,15 @@ Item {
           y: tile.headerHeight + 2
           width: tile.width - Style.space(16)
           height: tile.height - y - Style.space(8)
+          Rectangle {
+            visible: shot.hasContent
+            anchors.fill: shot
+            anchors.margins: -1
+            color: "transparent"
+            border.color: Util.alpha(Commons.Color.popups.text, 0.35)
+            border.width: 1
+            z: 1
+          }
           ScreencopyView {
             id: shot
             anchors.centerIn: parent
