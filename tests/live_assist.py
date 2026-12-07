@@ -22,6 +22,7 @@ def disp(l): hy("dispatch", l)
 def ipc(*a): return subprocess.run(["omarchy-shell", "mrbass.bassnap", *a], capture_output=True, text=True).stdout.strip()
 def state(): return json.loads(ipc("state"))
 def shot(name): subprocess.run(["grim", f"{SHOTS}/{name}.png"])
+def mark(name): print(f"MARK {name} {time.time():.3f}", flush=True)
 
 EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
 BTN_LEFT, KEY_ESC = 0x110, 1
@@ -54,8 +55,10 @@ class Dev:
         s.at(x + 1, y + 1); s.at(x, y); time.sleep(0.1)
     def button(s, down):
         s.held = down; s.ev(EV_KEY, BTN_LEFT, 1 if down else 0); s.syn(); time.sleep(0.08)
-    def click(s, x, y):
-        s.glide(x, y, 12); time.sleep(0.15); s.button(True); s.button(False); time.sleep(0.9)
+    def click(s, x, y, name=None):
+        s.glide(x, y, 12); time.sleep(0.15)
+        if name: mark(name)
+        s.button(True); s.button(False); time.sleep(0.9)
     def drag(s, x0, y0, x1, y1):
         s.glide(x0, y0, 12); time.sleep(0.15)
         s.button(True)
@@ -142,7 +145,7 @@ try:
 
     # 2. click a tile -> that window fills the right half, the other is untouched
     if a:
-        D.click(*tile_of(st, "bsas2"))
+        D.click(*tile_of(st, "bsas2"), "pick-last")
         expect("clicked window snaps to the right half", near(outer(mine()["bsas2"]), RIGHT))
         expect("the other window did not move", geo(mine()["bsas3"]) == before["bsas3"])
         expect("assist closed after the last zone", state()["assist"] is None and "bassnap-assist" not in hy("layers"))
@@ -165,10 +168,10 @@ try:
     expect("clicking away moves nothing", {n: geo(c) for n, c in mine().items()} == before)
 
     # 5. Escape dismisses too
-    focus("bsas1"); ipc("snap", "left"); time.sleep(1.0)
+    focus("bsas1"); mark("open"); ipc("snap", "left"); time.sleep(1.0)
     expect("keyboard snap opens the assist", state()["assist"] is not None)
     before = {n: geo(c) for n, c in mine().items()}
-    D.key(KEY_ESC)
+    mark("escape"); D.key(KEY_ESC)
     expect("Escape closes the assist and moves nothing", state()["assist"] is None and {n: geo(c) for n, c in mine().items()} == before)
 
     # 6. walk the quarters: pick one window per zone
@@ -176,7 +179,7 @@ try:
     D.drag(*titlebar("bsas1"), ax + 3, ay + 3)
     st = state()
     if st["assist"]:
-        D.click(*tile_of(st, "bsas3"))
+        D.click(*tile_of(st, "bsas3"), "pick-next")
         expect("first pick lands top-right", near(outer(mine()["bsas3"]), TR))
         st = state(); a = st["assist"]
         expect("assist moves on to bottom-left with the remaining window", bool(a) and a["zone"] == "bottom-left" and len(a["candidates"]) == 1)

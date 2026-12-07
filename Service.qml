@@ -255,7 +255,9 @@ Item {
     onTriggered: {
       root.area = settle.area
       settle.target = null
+      root.reapplying = settle.attempts > 0
       root.applySnap(settle.addr, settle.zone, settle.original, settle.layout)
+      root.reapplying = false
       settle.attempts += 1
       // Verify: if the window didn't land, apply once more a beat later.
       verify.restart()
@@ -311,8 +313,9 @@ Item {
     })
   }
 
+  property bool reapplying: false
   function applySnap(addr, zone, original, layout) {
-    closeAssist("snap")
+    if (!reapplying) closeAssist("snap")
     if (!area) { root.log("applySnap no area"); return }
     var zr = Snap.snapRect(area, zone)
     if (!zr) { root.log("applySnap bad zone " + zone); return }
@@ -330,6 +333,7 @@ Item {
       )
       // Offer the rest of the layout to the other windows once this one has
       // landed. A reapply restarts the wait.
+      if (root.reapplying) return
       assistDelay.pending = { addr: addr, zone: zone, layout: layout === undefined ? -1 : layout,
                               area: root.area, screenName: root.screenName }
       assistDelay.restart()
@@ -345,14 +349,39 @@ Item {
   property var assist: null         // { screenName, area, zones: [{zone, rect}], candidates: [...] }
   property int assistGeneration: 0
   property string assistHover: ""
-  // What is drawn. Follows `assist`, but keeps the last one while it fades out.
-  property var assistView: null
-  property bool assistGlide: false     // the highlighted zone glides only between picks
-  onAssistChanged: if (assist) assistView = assist
+  // What is drawn. Follows `assist`, but keeps the last one while it fades
+  // out. The tiles live in a ListModel so a pick removes one row and the rest
+  // glide to their new places instead of being rebuilt.
+  property var assistView: null        // { screenName, area, zones }
+  property var assistAllZones: []      // every zone offered when it opened
+  property bool assistFresh: false
+  property bool assistGlide: false     // zone and tiles glide only between picks
+  readonly property int assistMs: 280
+  ListModel { id: assistModel }
+  onAssistChanged: {
+    if (!assist) return
+    assistView = { screenName: assist.screenName, area: assist.area, zones: assist.zones }
+    if (assistFresh) {
+      assistFresh = false
+      assistAllZones = assist.zones
+      assistModel.clear()
+      for (var i = 0; i < assist.candidates.length; i++) {
+        var c = assist.candidates[i]
+        assistModel.append({ address: c.address, title: c.title, appClass: c.class })
+      }
+      return
+    }
+    var keep = ({})
+    for (var k = 0; k < assist.candidates.length; k++) keep[assist.candidates[k].address] = true
+    for (var r = assistModel.count - 1; r >= 0; r--) if (!keep[assistModel.get(r).address]) assistModel.remove(r)
+  }
+  function assistDropRow(address) {
+    for (var r = assistModel.count - 1; r >= 0; r--) if (assistModel.get(r).address === address) assistModel.remove(r)
+  }
   readonly property var assistTiles: {
     if (!assistView) return []
     var a = assistView.area
-    return Snap.assistGrid(assistView.zones[0].rect, assistView.candidates.length, {
+    return Snap.assistGrid(assistView.zones[0].rect, assistModel.count, {
       pad: Math.round(a.height * 0.035), gap: Math.round(a.height * 0.014),
       ratio: 0.68, maxWidth: Math.round(a.width * 0.17)
     })
@@ -360,7 +389,7 @@ Item {
 
   Timer {
     id: assistDelay
-    interval: 220
+    interval: 90
     property var pending: null
     onTriggered: { var p = pending; pending = null; if (p) root.openAssist(p) }
   }
@@ -381,6 +410,7 @@ Item {
         if (!plan) return
         root.assistHover = ""
         root.assistGlide = false
+        root.assistFresh = true
         root.assist = { screenName: p.screenName, area: p.area, zones: plan.zones, candidates: plan.candidates.slice(0, 16) }
         root.log("assist: " + plan.zones.length + " zone(s), " + plan.candidates.length + " window(s)")
       })
@@ -407,6 +437,9 @@ Item {
     }
     if (!picked) return false
     var zone = a.zones[0]
+    var from = null
+    for (var t = 0; t < a.candidates.length; t++) if (a.candidates[t].address === address) from = assistTiles[t]
+    if (from) ghost.fly(from, zone.rect)
     remember(address, picked)
     root.log("assist pick " + address + " -> " + zone.zone)
     withDecorations(address, zone.rect, function(r) {
@@ -423,6 +456,7 @@ Item {
     var zones = a.zones.slice(1)
     assistHover = ""
     assistGlide = true
+    assistDropRow(address)
     if (zones.length && rest.length) assist = { screenName: a.screenName, area: a.area, zones: zones, candidates: rest }
     else { assist = null; root.log("assist done") }
     return true
@@ -740,10 +774,10 @@ Item {
         color: Util.alpha(Commons.Color.accent, 0.20)
         border.color: Commons.Color.accent
         border.width: 2
-        Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-        Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-        Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-        Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        Behavior on x { NumberAnimation { duration: 220; easing.type: Easing.OutQuart } }
+        Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.OutQuart } }
+        Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutQuart } }
+        Behavior on height { NumberAnimation { duration: 220; easing.type: Easing.OutQuart } }
 
         // Inner light line so the frame separates from windows of the same hue.
         Rectangle {
@@ -794,7 +828,7 @@ Item {
         border.width: 1
         opacity: panel.mine && root.pickerOpen ? 1 : 0
         transform: Translate { y: (1 - card.opacity) * -10 }
-        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutQuart } }
 
         // Compact picker: thumbnails only; the destination label stays in the outline.
 
@@ -822,9 +856,10 @@ Item {
 
   // ---------------------------------------------------------- snap assist
   // Takes clicks and Escape while it is showing; the snapped window stays
-  // fully visible, the zones still on offer are dimmed. Everything fades in
-  // and out, the highlighted zone glides to the next one after a pick, and the
-  // tiles rise in one after another.
+  // fully visible, the zones still on offer are dimmed. Nothing pops: the
+  // whole thing fades in once the surface is up and fades out on close, the
+  // highlight and the tiles glide to the next zone after a pick, a filled zone
+  // fades away under its window, and the picked tile grows into its zone.
   OverlayWindow {
     id: assistWindow
     shown: root.assist !== null || fader.opacity > 0.001
@@ -840,6 +875,8 @@ Item {
 
     readonly property real ox: screen ? screen.x : 0
     readonly property real oy: screen ? screen.y : 0
+    // Start the fade and the tiles only once the surface is really on screen.
+    readonly property bool live: root.assist !== null && contentRevealed
 
     MouseArea {
       anchors.fill: parent
@@ -859,15 +896,20 @@ Item {
     Item {
       id: fader
       anchors.fill: parent
-      opacity: root.assist !== null ? 1 : 0
-      Behavior on opacity { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
-      onOpacityChanged: if (opacity === 0 && root.assist === null) root.assistView = null
+      opacity: assistWindow.live ? 1 : 0
+      Behavior on opacity { NumberAnimation { duration: assistWindow.live ? 240 : 200; easing.type: Easing.OutCubic } }
+      onOpacityChanged: if (opacity === 0 && root.assist === null) { assistModel.clear(); root.assistView = null }
 
-      // Zones waiting their turn.
+      // Every zone that was on offer. One fades away as its window arrives.
       Repeater {
-        model: root.assistView ? root.assistView.zones.slice(1) : []
+        model: root.assistAllZones
         Rectangle {
           required property var modelData
+          readonly property bool open: {
+            var z = root.assistView ? root.assistView.zones : []
+            for (var i = 0; i < z.length; i++) if (z[i].zone === modelData.zone) return true
+            return false
+          }
           x: modelData.rect.x - assistWindow.ox + 6
           y: modelData.rect.y - assistWindow.oy + 6
           width: Math.max(0, modelData.rect.width - 12)
@@ -876,10 +918,12 @@ Item {
           color: Util.alpha(Commons.Color.background, 0.62)
           border.color: Util.alpha(Commons.Color.foreground, 0.35)
           border.width: 2
+          opacity: open ? 1 : 0
+          Behavior on opacity { NumberAnimation { duration: root.assistMs; easing.type: Easing.OutCubic } }
         }
       }
 
-      // The zone being filled now. Glides to the next zone after a pick.
+      // Highlight on the zone being filled now. Glides to the next zone.
       Rectangle {
         id: currentZone
         readonly property var rect: root.assistView ? root.assistView.zones[0].rect : ({ x: 0, y: 0, width: 0, height: 0 })
@@ -888,45 +932,52 @@ Item {
         width: Math.max(0, rect.width - 12)
         height: Math.max(0, rect.height - 12)
         radius: Style.cornerRadius
-        color: Util.alpha(Commons.Color.background, 0.9)
+        color: Util.alpha(Commons.Color.background, 0.72)
         border.color: Commons.Color.accent
         border.width: 2
-        Behavior on x { enabled: root.assistGlide; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-        Behavior on y { enabled: root.assistGlide; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-        Behavior on width { enabled: root.assistGlide; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-        Behavior on height { enabled: root.assistGlide; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        Behavior on x { enabled: root.assistGlide; NumberAnimation { duration: root.assistMs; easing.type: Easing.OutQuart } }
+        Behavior on y { enabled: root.assistGlide; NumberAnimation { duration: root.assistMs; easing.type: Easing.OutQuart } }
+        Behavior on width { enabled: root.assistGlide; NumberAnimation { duration: root.assistMs; easing.type: Easing.OutQuart } }
+        Behavior on height { enabled: root.assistGlide; NumberAnimation { duration: root.assistMs; easing.type: Easing.OutQuart } }
       }
 
       // The open windows, as tiles inside the zone being filled.
       Repeater {
-        model: root.assistView ? root.assistView.candidates : []
+        model: assistModel
         Rectangle {
           id: tile
-          required property var modelData
+          required property string address
+          required property string title
+          required property string appClass
           required property int index
           readonly property var box: root.assistTiles[index] || ({ x: 0, y: 0, width: 0, height: 0 })
-          readonly property bool hot: root.assistHover === modelData.address
+          readonly property bool hot: root.assistHover === address
           readonly property int headerHeight: Math.max(Style.space(26), Math.round(height * 0.13))
           property real enter: 0                       // 0 -> 1 as the tile rises in
           property real lift: hot ? 1 : 0              // 0 -> 1 under the pointer
-          Behavior on lift { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+          Behavior on lift { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
           SequentialAnimation {
-            running: true
-            PauseAnimation { duration: Math.min(tile.index * 28, 220) }
-            NumberAnimation { target: tile; property: "enter"; to: 1; duration: 200; easing.type: Easing.OutCubic }
+            running: assistWindow.live
+            PauseAnimation { duration: 40 + Math.min(tile.index * 30, 240) }
+            NumberAnimation { target: tile; property: "enter"; to: 1; duration: 260; easing.type: Easing.OutQuart }
           }
           x: box.x - assistWindow.ox
-          y: box.y - assistWindow.oy + (1 - enter) * 14
+          y: box.y - assistWindow.oy
           width: box.width
           height: box.height
+          Behavior on x { enabled: root.assistGlide; NumberAnimation { duration: root.assistMs; easing.type: Easing.OutQuart } }
+          Behavior on y { enabled: root.assistGlide; NumberAnimation { duration: root.assistMs; easing.type: Easing.OutQuart } }
+          Behavior on width { enabled: root.assistGlide; NumberAnimation { duration: root.assistMs; easing.type: Easing.OutQuart } }
+          Behavior on height { enabled: root.assistGlide; NumberAnimation { duration: root.assistMs; easing.type: Easing.OutQuart } }
+          transform: Translate { y: (1 - tile.enter) * 18 }
           opacity: enter
-          scale: (0.96 + 0.04 * enter) * (1 + 0.025 * lift)
+          scale: (0.95 + 0.05 * enter) * (1 + 0.025 * lift)
           radius: Style.cornerRadius
           color: hot ? Util.alpha(Commons.Color.accent, 0.22) : Util.alpha(Commons.Color.popups.background, 0.97)
           border.color: hot ? Commons.Color.accent : Commons.Color.popups.border
           border.width: hot ? 2 : 1
-          Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
-          Behavior on border.color { ColorAnimation { duration: 130 } }
+          Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+          Behavior on border.color { ColorAnimation { duration: 160 } }
 
           Image {
             id: appIcon
@@ -936,7 +987,7 @@ Item {
             height: width
             sourceSize.width: width
             sourceSize.height: height
-            source: root.iconFor(tile.modelData.class)
+            source: root.iconFor(tile.appClass)
             asynchronous: true
           }
           Text {
@@ -945,7 +996,7 @@ Item {
             anchors.right: parent.right
             anchors.rightMargin: Style.space(10)
             anchors.verticalCenter: appIcon.verticalCenter
-            text: tile.modelData.title
+            text: tile.title
             textFormat: Text.PlainText
             elide: Text.ElideRight
             maximumLineCount: 1
@@ -974,11 +1025,11 @@ Item {
             ScreencopyView {
               id: shot
               anchors.centerIn: parent
-              captureSource: root.toplevelFor(tile.modelData.address)
+              captureSource: root.toplevelFor(tile.address)
               paintCursor: false
               constraintSize: Qt.size(shotArea.width, shotArea.height)
               opacity: hasContent ? 1 : 0
-              Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+              Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
             }
             // No picture available: show the app icon large instead.
             Image {
@@ -999,10 +1050,41 @@ Item {
             hoverEnabled: true
             acceptedButtons: Qt.LeftButton
             cursorShape: Qt.PointingHandCursor
-            onEntered: root.assistHover = tile.modelData.address
-            onExited: if (root.assistHover === tile.modelData.address) root.assistHover = ""
-            onClicked: root.pickAssist(tile.modelData.address)
+            onEntered: root.assistHover = tile.address
+            onExited: if (root.assistHover === tile.address) root.assistHover = ""
+            onClicked: root.pickAssist(tile.address)
           }
+        }
+      }
+
+      // The picked tile grows into its zone and fades as the window arrives.
+      Rectangle {
+        id: ghost
+        property real tx: 0
+        property real ty: 0
+        property real tw: 0
+        property real th: 0
+        visible: opacity > 0.001
+        opacity: 0
+        radius: Style.cornerRadius
+        color: Util.alpha(Commons.Color.accent, 0.20)
+        border.color: Commons.Color.accent
+        border.width: 2
+        function fly(from, to) {
+          fly_.stop()
+          x = from.x - assistWindow.ox; y = from.y - assistWindow.oy; width = from.width; height = from.height
+          tx = to.x - assistWindow.ox + 6; ty = to.y - assistWindow.oy + 6
+          tw = Math.max(0, to.width - 12); th = Math.max(0, to.height - 12)
+          opacity = 0.95
+          fly_.start()
+        }
+        ParallelAnimation {
+          id: fly_
+          NumberAnimation { target: ghost; property: "x"; to: ghost.tx; duration: root.assistMs; easing.type: Easing.OutQuart }
+          NumberAnimation { target: ghost; property: "y"; to: ghost.ty; duration: root.assistMs; easing.type: Easing.OutQuart }
+          NumberAnimation { target: ghost; property: "width"; to: ghost.tw; duration: root.assistMs; easing.type: Easing.OutQuart }
+          NumberAnimation { target: ghost; property: "height"; to: ghost.th; duration: root.assistMs; easing.type: Easing.OutQuart }
+          NumberAnimation { target: ghost; property: "opacity"; to: 0; duration: root.assistMs + 60; easing.type: Easing.InQuad }
         }
       }
     }
