@@ -417,7 +417,38 @@ Item {
     })
   }
 
+  // Hover another offered zone and the choices move there: the pointer picks
+  // which zone is being filled. A short dwell keeps a pass-through from
+  // dragging the tiles along.
+  Timer { id: assistDwell; interval: 70; property string zone: ""; onTriggered: root.focusAssist(zone) }
+
+  function assistPointer(x, y) {
+    if (!assist) return
+    var z = Snap.zoneAt(assist.zones, x, y)
+    if (!z || z === assist.zones[0].zone) { assistDwell.stop(); return }
+    if (assistDwell.running && assistDwell.zone === z) return
+    assistDwell.zone = z
+    assistDwell.restart()
+  }
+
+  function focusAssist(zone) {
+    var a = assist
+    if (!a || a.zones[0].zone === zone) return false
+    var front = null, rest = []
+    for (var i = 0; i < a.zones.length; i++) {
+      if (a.zones[i].zone === zone) front = a.zones[i]
+      else rest.push(a.zones[i])
+    }
+    if (!front) return false
+    assistHover = ""
+    assistGlide = true
+    assist = { screenName: a.screenName, area: a.area, zones: [front].concat(rest), candidates: a.candidates }
+    root.log("assist focus " + zone)
+    return true
+  }
+
   function closeAssist(why) {
+    assistDwell.stop()
     assistDelay.stop()
     assistDelay.pending = null
     assistGeneration += 1
@@ -708,6 +739,7 @@ Item {
     }
     // Snap assist: pick a window for the offered zone, or dismiss it.
     function assistPick(address: string): string { return root.pickAssist(address) ? "ok" : "none" }
+    function assistFocus(zone: string): string { return root.focusAssist(zone) ? "ok" : "none" }
     function assistDismiss(): string { root.closeAssist("ipc"); return "ok" }
     function picker(): string {
       return JSON.stringify({ width: root.pickerWidth, height: root.pickerHeight, top: root.pickerTopMargin })
@@ -881,7 +913,9 @@ Item {
     MouseArea {
       anchors.fill: parent
       enabled: root.assist !== null
+      hoverEnabled: true
       acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+      onPositionChanged: function(mouse) { root.assistPointer(mouse.x + assistWindow.ox, mouse.y + assistWindow.oy) }
       onClicked: root.closeAssist("clicked away")
     }
 
@@ -1050,7 +1084,7 @@ Item {
             hoverEnabled: true
             acceptedButtons: Qt.LeftButton
             cursorShape: Qt.PointingHandCursor
-            onEntered: root.assistHover = tile.address
+            onEntered: { assistDwell.stop(); root.assistHover = tile.address }
             onExited: if (root.assistHover === tile.address) root.assistHover = ""
             onClicked: root.pickAssist(tile.address)
           }

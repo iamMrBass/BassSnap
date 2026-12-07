@@ -48,7 +48,7 @@ let go on it to snap there. Thirds are great on wide and ultrawide monitors.
 
 **Snap assist.** Once a window is snapped, the empty part of that layout shows your other
 windows as live tiles. Click one and it snaps into place; if the layout has more empty
-zones, the next one is offered. Click anywhere else, or press <kbd>Esc</kbd>, and it goes
+zones, the next one is offered; hover a different empty zone and the choices move there. Click anywhere else, or press <kbd>Esc</kbd>, and it goes
 away without moving anything. Space that snapped windows already hold is never offered:
 a window in the left half takes both left quarters.
 

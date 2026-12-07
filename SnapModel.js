@@ -300,6 +300,12 @@ function assistPlan(area, zone, layoutIndex, snapped, clients, wsName, deco, fal
   return { zones: zones, candidates: candidates }
 }
 
+// The offered zone under the pointer, or null.
+function zoneAt(zones, x, y) {
+  for (var i = 0; i < (zones || []).length; i++) if (inRect(zones[i].rect, x, y)) return zones[i].zone
+  return null
+}
+
 // Lay `n` equal tiles out inside `rect`, as large as fits, centred, with a
 // short last row centred too. Tiles are `ratio` tall per unit of width.
 function assistGrid(rect, n, opts) {

@@ -106,6 +106,7 @@ ax, ay, aw, ah = AREA
 LEFT = (ax, ay, aw // 2, ah); RIGHT = (ax + aw // 2, ay, aw - aw // 2, ah)
 TL = (ax, ay, aw // 2, ah // 2); TR = (ax + aw // 2, ay, aw - aw // 2, ah // 2)
 BL = (ax, ay + ah // 2, aw // 2, ah - ah // 2)
+BR = (ax + aw // 2, ay + ah // 2, aw - aw // 2, ah - ah // 2)
 
 ok = True
 def expect(name, cond):
@@ -191,6 +192,25 @@ try:
             shot("5-quarters-done")
     else:
         expect("assist opened for the quarter walk", False)
+
+    # 7b. hover another offered zone: the choices move there, and a pick lands there
+    scatter()
+    D.drag(*titlebar("bsas1"), ax + 3, ay + 3)
+    expect("quarter assist starts on top-right", (state()["assist"] or {}).get("zone") == "top-right")
+    D.glide(ax + aw - 90, ay + ah - 90, 40); time.sleep(0.7)        # bare part of the bottom-right zone
+    st = state(); a = st["assist"]
+    expect("hovering the bottom-right outline moves the choices there", bool(a) and a["zones"] == ["bottom-right", "top-right", "bottom-left"])
+    expect("tiles sit inside the hovered zone", bool(a) and all(t["x"] >= BR[0] and t["y"] >= BR[1] for t in a["tiles"]))
+    shot("8-hover-zone")
+    before = {n: geo(c) for n, c in mine().items()}
+    expect("hovering alone moves no window", before["bsas2"] == geo(mine()["bsas2"]) and near(outer(mine()["bsas1"]), TL))
+    if a:
+        D.click(*tile_of(st, "bsas2"))
+        expect("pick lands in the hovered zone (bottom-right)", near(outer(mine()["bsas2"]), BR))
+        a = state()["assist"]
+        expect("assist goes back to the next free zone", bool(a) and a["zones"] == ["top-right", "bottom-left"])
+        expect("assistFocus IPC switches zone", ipc("assistFocus", "bottom-left") == "ok" and state()["assist"]["zone"] == "bottom-left")
+    ipc("assistDismiss"); time.sleep(0.4)
 
     # 8. taken space is not offered: a window holds the left half, drop one bottom-right
     place("bsas1", 2300, 300, 900, 600); place("bsas3", 2500, 1300, 700, 500); time.sleep(0.3)

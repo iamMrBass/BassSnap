@@ -262,6 +262,15 @@ test("placedZone and overlapArea", () => {
   assert.equal(M.overlapArea({ x: 0, y: 0, width: 10, height: 10 }, { x: 10, y: 0, width: 10, height: 10 }), 0)
 })
 
+test("zoneAt finds the offered zone under the pointer", () => {
+  const zones = ["top-right", "bottom-left", "bottom-right"].map(zone => ({ zone, rect: M.snapRect(big, zone) }))
+  assert.equal(M.zoneAt(zones, 3000, 300), "top-right")
+  assert.equal(M.zoneAt(zones, 300, 1800), "bottom-left")
+  assert.equal(M.zoneAt(zones, 3000, 1800), "bottom-right")
+  assert.equal(M.zoneAt(zones, 300, 300), null)        // the snapped window's own quarter
+  assert.equal(M.zoneAt([], 300, 300), null)
+})
+
 test("assistGrid keeps every tile inside the zone, same size, no overlap", () => {
   const zone = { x: 1920, y: 0, width: 1920, height: 2136 }
   for (const n of [1, 2, 3, 4, 5, 7, 12, 30]) {
