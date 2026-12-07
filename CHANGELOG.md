@@ -10,7 +10,7 @@ All notable changes to BassSnap. Versions follow [Semantic Versioning](https://s
   then the next empty zone is offered. Click anywhere else or press <kbd>Esc</kbd> and it
   goes away without moving anything. Works after edge, corner, picker and keyboard snaps.
   A zone is skipped when snapped windows already cover half of it or more, so a window
-  in the left half takes both left quarters. Fades, glides and staggered tiles throughout.
+  in the left half takes both left quarters. Everything fades; nothing flies across the screen.
 - Hover any other empty zone and the choices move there, so you decide which spot to fill.
 - `omarchy-shell mrbass.bassnap assistDismiss` and `assistPick <address>`.
 

@@ -197,6 +197,7 @@ try:
     scatter()
     D.drag(*titlebar("bsas1"), ax + 3, ay + 3)
     expect("quarter assist starts on top-right", (state()["assist"] or {}).get("zone") == "top-right")
+    D.glide(ax + aw // 2 + 200, ay + ah // 2 + 200, 30); mark("hover")
     D.glide(ax + aw - 90, ay + ah - 90, 40); time.sleep(0.7)        # bare part of the bottom-right zone
     st = state(); a = st["assist"]
     expect("hovering the bottom-right outline moves the choices there", bool(a) and a["zones"] == ["bottom-right", "top-right", "bottom-left"])
@@ -205,7 +206,7 @@ try:
     before = {n: geo(c) for n, c in mine().items()}
     expect("hovering alone moves no window", before["bsas2"] == geo(mine()["bsas2"]) and near(outer(mine()["bsas1"]), TL))
     if a:
-        D.click(*tile_of(st, "bsas2"))
+        D.click(*tile_of(st, "bsas2"), "hover-pick")
         expect("pick lands in the hovered zone (bottom-right)", near(outer(mine()["bsas2"]), BR))
         a = state()["assist"]
         expect("assist goes back to the next free zone", bool(a) and a["zones"] == ["top-right", "bottom-left"])
