@@ -47,10 +47,12 @@ let go on it to snap there. Thirds are great on wide and ultrawide monitors.
 | <kbd>Super</kbd> + <kbd>D</kbd> | **Show desktop** (press again to bring the windows back) |
 
 **Snap assist.** Once a window is snapped, the empty part of that layout shows your other
-windows as live tiles. Click one and it snaps into place; if the layout has more empty
-zones, the next one is offered; hover a different empty zone and the choices move there. Click anywhere else, or press <kbd>Esc</kbd>, and it goes
-away without moving anything. Space that snapped windows already hold is never offered:
-a window in the left half takes both left quarters.
+windows as tiles, each with a picture of the window. Click one and it snaps into place; if
+the layout has more empty zones, the next one is offered; hover a different empty zone and
+the choices move there. Click anywhere else, or press <kbd>Esc</kbd>, and it goes away
+without moving anything. Space that snapped windows already hold is never offered: a window
+in the left half takes both left quarters. The pictures are taken when the tiles appear and
+only drawn on your screen; nothing is saved or sent anywhere.
 
 **Show desktop.** <kbd>Super</kbd> + click on an empty bit of desktop and every window
 on that screen flies off past the nearest edge. <kbd>Super</kbd> + click the desktop again

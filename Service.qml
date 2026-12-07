@@ -315,7 +315,8 @@ Item {
 
   property bool reapplying: false
   function applySnap(addr, zone, original, layout) {
-    if (!reapplying) closeAssist("snap")
+    var again = reapplying       // read now: the callback below runs after it is reset
+    if (!again) closeAssist("snap")
     if (!area) { root.log("applySnap no area"); return }
     var zr = Snap.snapRect(area, zone)
     if (!zr) { root.log("applySnap bad zone " + zone); return }
@@ -333,7 +334,7 @@ Item {
       )
       // Offer the rest of the layout to the other windows once this one has
       // landed. A reapply restarts the wait.
-      if (root.reapplying) return
+      if (again) return
       assistDelay.pending = { addr: addr, zone: zone, layout: layout === undefined ? -1 : layout,
                               area: root.area, screenName: root.screenName }
       assistDelay.restart()
@@ -350,12 +351,11 @@ Item {
   property int assistGeneration: 0
   property string assistHover: ""
   // What is drawn. Follows `assist`, but keeps the last one while it fades
-  // out. The tiles live in a ListModel so a pick removes one row and the rest
-  // glide to their new places instead of being rebuilt.
+  // out. The tiles live in a ListModel so a pick removes one row instead of
+  // rebuilding every tile (and re-taking every preview).
   property var assistView: null        // { screenName, area, zones }
   property var assistAllZones: []      // every zone offered when it opened
   property bool assistFresh: false
-  readonly property int assistMs: 280
   ListModel { id: assistModel }
   // Where the tiles are laid out. Lags `assist` by the first half of the
   // cross-fade, so the tiles change zone while they are invisible.
@@ -420,11 +420,16 @@ Item {
       if (ws === null) return
       root.hyprJson("snapdeco", function(deco) {
         if (gen !== root.assistGeneration || root.dragging || root.arming) return
-        var plan = Snap.assistPlan(p.area, p.zone, p.layout, p.addr, clients, ws, deco || {}, [0, 0, 0, 0])
+        var away = ({})
+        for (var h in root.hiddenByWs) {
+          var hw = root.hiddenByWs[h].wins || []
+          for (var j = 0; j < hw.length; j++) away[hw[j].address] = true
+        }
+        var plan = Snap.assistPlan(p.area, p.zone, p.layout, p.addr, clients, ws, deco || {}, [0, 0, 0, 0], away)
         if (!plan) return
         root.assistHover = ""
         root.assistFresh = true
-        root.assist = { screenName: p.screenName, area: p.area, zones: plan.zones, candidates: plan.candidates.slice(0, 16) }
+        root.assist = { screenName: p.screenName, area: p.area, snapped: p.addr, zones: plan.zones, candidates: plan.candidates.slice(0, 16) }
         root.log("assist: " + plan.zones.length + " zone(s), " + plan.candidates.length + " window(s)")
       })
     })
@@ -454,7 +459,7 @@ Item {
     }
     if (!front) return false
     assistHover = ""
-    assist = { screenName: a.screenName, area: a.area, zones: [front].concat(rest), candidates: a.candidates }
+    assist = assistWith(a, [front].concat(rest), a.candidates)
     root.log("assist focus " + zone)
     return true
   }
@@ -480,8 +485,6 @@ Item {
     }
     if (!picked) return false
     var zone = a.zones[0]
-    var from = null
-    for (var t = 0; t < a.candidates.length; t++) if (a.candidates[t].address === address) from = assistTiles[t]
     remember(address, picked)
     root.log("assist pick " + address + " -> " + zone.zone)
     withDecorations(address, zone.rect, function(r) {
@@ -497,19 +500,25 @@ Item {
     })
     var zones = a.zones.slice(1)
     assistHover = ""
-    if (zones.length && rest.length) assist = { screenName: a.screenName, area: a.area, zones: zones, candidates: rest }
+    if (zones.length && rest.length) assist = assistWith(a, zones, rest)
     else { assist = null; root.log("assist done") }
     return true
   }
 
-  // A candidate closed while the assist is showing.
+  function assistWith(a, zones, candidates) {
+    return { screenName: a.screenName, area: a.area, snapped: a.snapped, zones: zones, candidates: candidates }
+  }
+
+  // A window closed while the assist is showing: the snapped one ends it, a
+  // candidate just drops out.
   function assistForget(address) {
     var a = assist
     if (!a) return
+    if (a.snapped === address) return closeAssist("snapped window closed")
     var rest = a.candidates.filter(function(c) { return c.address !== address })
     if (rest.length === a.candidates.length) return
     if (!rest.length) return closeAssist("no windows left")
-    assist = { screenName: a.screenName, area: a.area, zones: a.zones, candidates: rest }
+    assist = assistWith(a, a.zones, rest)
   }
 
   function toplevelFor(address) {
@@ -596,7 +605,7 @@ Item {
         for (var i = 0; i < lv[k].length; i++) {
           var l = lv[k][i]
           var ns = String(l.namespace || "")
-          if (ns === "bassnap" || ns.indexOf("notification") >= 0) continue   // click-through overlays
+          if (ns.indexOf("bassnap") === 0 || ns.indexOf("notification") >= 0) continue   // click-through overlays
           out.push({ x: l.x, y: l.y, width: l.w, height: l.h })
         }
       }
@@ -725,6 +734,9 @@ Item {
         } else if (ev.name === "closewindow") {
           if (root.dragging && ev.data === root.dragAddress.replace(/^0x/, "")) root.endDrag()
           root.assistForget("0x" + ev.data)
+        } else if (root.assist && (ev.name === "workspace" || ev.name === "activespecial")) {
+          // The windows on offer belong to the workspace that was just left.
+          root.closeAssist("workspace changed")
         }
       }
     }
@@ -744,7 +756,7 @@ Item {
                                 zones: root.assist.zones.map(function(z) { return z.zone }),
                                 candidates: root.assist.candidates.map(function(c) { return { address: c.address, title: c.title } }),
                                 tiles: root.assistTiles } : null,
-                              saved: Object.keys(root.saved), hypr: hypr.stats(), trace: root.trace })
+                              saved: Object.keys(root.saved), animations: !Style.reduceMotion, hypr: hypr.stats(), trace: root.trace })
     }
     // Snap assist: pick a window for the offered zone, or dismiss it.
     function assistPick(address: string): string { return root.pickAssist(address) ? "ok" : "none" }
@@ -806,7 +818,7 @@ Item {
         }
         opacity: panel.mine && root.previewRect !== null ? 1 : 0
         visible: opacity > 0.001
-        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: Style.duration(150); easing.type: Easing.OutCubic } }
         x: retainedRect.x - panel.ox + 6
         y: retainedRect.y - panel.oy + 6
         width: Math.max(0, retainedRect.width - 12)
@@ -815,10 +827,10 @@ Item {
         color: Util.alpha(Commons.Color.accent, 0.20)
         border.color: Commons.Color.accent
         border.width: 2
-        Behavior on x { NumberAnimation { duration: 220; easing.type: Easing.OutQuart } }
-        Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.OutQuart } }
-        Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutQuart } }
-        Behavior on height { NumberAnimation { duration: 220; easing.type: Easing.OutQuart } }
+        Behavior on x { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutQuart } }
+        Behavior on y { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutQuart } }
+        Behavior on width { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutQuart } }
+        Behavior on height { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutQuart } }
 
         // Inner light line so the frame separates from windows of the same hue.
         Rectangle {
@@ -842,6 +854,7 @@ Item {
           Text {
             id: label
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: (({ "left": "←", "right": "→", "top": "↑", "bottom": "↓",
               "top left": "↖", "top right": "↗", "bottom left": "↙", "bottom right": "↘",
               "left third": "←", "right third": "→", "center third": "↔",
@@ -869,7 +882,7 @@ Item {
         border.width: 1
         opacity: panel.mine && root.pickerOpen ? 1 : 0
         transform: Translate { y: (1 - card.opacity) * -10 }
-        Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutQuart } }
+        Behavior on opacity { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutQuart } }
 
         // Compact picker: thumbnails only; the destination label stays in the outline.
 
@@ -886,8 +899,8 @@ Item {
             color: hot ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.18)
             border.color: hot ? Commons.Color.foreground : Util.alpha(Commons.Color.popups.text, 0.55)
             border.width: hot ? 2 : 1
-            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-            Behavior on border.color { ColorAnimation { duration: 140 } }
+            Behavior on color { ColorAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic } }
+            Behavior on border.color { ColorAnimation { duration: Style.duration(140) } }
 
           }
         }
@@ -897,10 +910,9 @@ Item {
 
   // ---------------------------------------------------------- snap assist
   // Takes clicks and Escape while it is showing; the snapped window stays
-  // fully visible, the zones still on offer are dimmed. Nothing pops: the
+  // fully visible, the zones still on offer are dimmed. Nothing travels: the
   // whole thing fades in once the surface is up and fades out on close, the
-  // highlight and the tiles glide to the next zone after a pick, a filled zone
-  // fades away under its window, and the picked tile grows into its zone.
+  // tiles cross-fade into the next zone, and a filled zone fades away.
   OverlayWindow {
     id: assistWindow
     shown: root.assist !== null || fader.opacity > 0.001
@@ -940,7 +952,7 @@ Item {
       id: fader
       anchors.fill: parent
       opacity: assistWindow.live ? 1 : 0
-      Behavior on opacity { NumberAnimation { duration: assistWindow.live ? 200 : 160; easing.type: Easing.OutCubic } }
+      Behavior on opacity { NumberAnimation { duration: Style.duration(assistWindow.live ? 200 : 160); easing.type: Easing.OutCubic } }
       onOpacityChanged: if (opacity === 0 && root.assist === null) { assistModel.clear(); root.assistView = null }
 
       // Every zone that was on offer, all dimmed the same. The one being
@@ -965,9 +977,9 @@ Item {
           border.color: current ? Commons.Color.accent : Util.alpha(Commons.Color.foreground, 0.16)
           border.width: 2
           opacity: open ? 1 : 0
-          Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-          Behavior on color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
-          Behavior on border.color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+          Behavior on opacity { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+          Behavior on color { ColorAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+          Behavior on border.color { ColorAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
         }
       }
 
@@ -979,9 +991,9 @@ Item {
 
         SequentialAnimation {
           id: tileSwap
-          NumberAnimation { target: tileLayer; property: "opacity"; to: 0; duration: 80; easing.type: Easing.OutCubic }
+          NumberAnimation { target: tileLayer; property: "opacity"; to: 0; duration: Style.duration(80); easing.type: Easing.OutCubic }
           ScriptAction { script: root.assistApplyTiles() }
-          NumberAnimation { target: tileLayer; property: "opacity"; to: 1; duration: 160; easing.type: Easing.OutCubic }
+          NumberAnimation { target: tileLayer; property: "opacity"; to: 1; duration: Style.duration(160); easing.type: Easing.OutCubic }
         }
 
         Repeater {
@@ -1004,13 +1016,14 @@ Item {
             color: hot ? Qt.tint(Commons.Color.popups.background, Util.alpha(Commons.Color.accent, 0.16)) : Commons.Color.popups.background
             border.color: hot ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.18)
             border.width: hot ? 2 : 1
-            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-            Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            Behavior on color { ColorAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic } }
+            Behavior on border.color { ColorAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic } }
 
             // Header: icon and title, one size on every tile.
             Image {
               id: appIcon
-              x: root.assistInner
+              anchors.left: parent.left
+              anchors.leftMargin: root.assistInner
               y: Math.round((root.assistHeader - height) / 2)
               width: Style.space(20)
               height: width
@@ -1056,7 +1069,7 @@ Item {
                 paintCursor: false
                 constraintSize: Qt.size(shotArea.width, shotArea.height)
                 opacity: hasContent ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
               }
               // No picture available: show the app icon large instead.
               Image {

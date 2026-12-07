@@ -6,7 +6,7 @@ All notable changes to BassSnap. Versions follow [Semantic Versioning](https://s
 
 ### Added
 - **Snap assist:** after you snap a window, the rest of that layout is offered to your
-  other windows. The empty zone shows them as live tiles; click one and it snaps there,
+  other windows. The empty zone shows them as tiles with a picture of each window; click one and it snaps there,
   then the next empty zone is offered. Click anywhere else or press <kbd>Esc</kbd> and it
   goes away without moving anything. Works after edge, corner, picker and keyboard snaps.
   A zone is skipped when snapped windows already cover half of it or more, so a window

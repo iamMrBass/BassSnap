@@ -235,6 +235,22 @@ try:
     expect("assist up before a new drag", state()["assist"] is not None)
     ipc("assistDismiss")
     expect("assistDismiss IPC closes it", state()["assist"] is None)
+    # 9. leaving the workspace closes it (the windows on offer live on this one)
+    focus("bsas1"); ipc("snap", "left"); time.sleep(1.0)
+    expect("assist up before a workspace switch", state()["assist"] is not None)
+    if not any(str(c["workspace"]["name"]) == "8" for c in j("clients")):
+        disp('hl.dsp.focus({ workspace = "8" })'); time.sleep(0.6)
+        expect("switching workspace closes the assist", state()["assist"] is None)
+        disp(f'hl.dsp.focus({{ workspace = "{WS}" }})'); time.sleep(0.6)
+    else:
+        print("SKIP workspace switch check: workspace 8 is in use"); ipc("assistDismiss")
+    # 10. animations follow `omarchy toggle animations`; they must be on here
+    expect("shell animations are on", state().get("animations") is True)
+    # 11. closing the window that was snapped ends the assist
+    focus("bsas1"); ipc("snap", "left"); time.sleep(1.0)
+    expect("assist up before the snapped window closes", state()["assist"] is not None)
+    disp(f'hl.dsp.window.close({{ window = "address:{mine()["bsas1"]["address"]}" }})'); time.sleep(0.8)
+    expect("closing the snapped window closes the assist", "bsas1" not in mine() and state()["assist"] is None)
     print("trace:", state()["trace"][-8:])
 finally:
     if D: D.close()

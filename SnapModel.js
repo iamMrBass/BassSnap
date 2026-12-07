@@ -257,8 +257,9 @@ function overlapArea(a, b) {
 // A zone is taken, and not offered, when windows already placed in a snap
 // zone cover half of it or more: a window in the left half takes both left
 // quarters. The windows holding a taken zone are not offered either.
-// Candidates are ordered most recently used first.
-function assistPlan(area, zone, layoutIndex, snapped, clients, wsName, deco, fallback) {
+// Candidates are ordered most recently used first. `skip` (address -> true)
+// names windows that are never offered, e.g. ones show desktop has put away.
+function assistPlan(area, zone, layoutIndex, snapped, clients, wsName, deco, fallback, skip) {
   var layout = layoutFor(zone, layoutIndex)
   if (!area || !layout) return null
   var fb = fallback || [0, 0, 0, 0]
@@ -266,6 +267,7 @@ function assistPlan(area, zone, layoutIndex, snapped, clients, wsName, deco, fal
   for (var i = 0; i < (clients || []).length; i++) {
     var c = clients[i]
     if (!c || !c.address || String(c.address) === String(snapped)) continue
+    if (skip && skip[c.address]) continue
     if (c.mapped === false || c.hidden || c.pinned || c.fullscreen) continue
     if (!c.workspace || String(c.workspace.name) !== String(wsName)) continue
     if (!Array.isArray(c.at) || !Array.isArray(c.size) || !(c.size[0] > 1 && c.size[1] > 1)) continue
@@ -304,40 +306,6 @@ function assistPlan(area, zone, layoutIndex, snapped, clients, wsName, deco, fal
 function zoneAt(zones, x, y) {
   for (var i = 0; i < (zones || []).length; i++) if (inRect(zones[i].rect, x, y)) return zones[i].zone
   return null
-}
-
-// Lay `n` equal tiles out inside `rect`, as large as fits, centred, with a
-// short last row centred too. Tiles are `ratio` tall per unit of width.
-function assistGrid(rect, n, opts) {
-  var o = opts || {}
-  var pad = o.pad === undefined ? 32 : o.pad
-  var gap = o.gap === undefined ? 20 : o.gap
-  var ratio = o.ratio === undefined ? 0.72 : o.ratio
-  var maxW = o.maxWidth === undefined ? 640 : o.maxWidth
-  if (!(n > 0)) return []
-  var W = rect.width - pad * 2, H = rect.height - pad * 2
-  var best = null
-  for (var cols = 1; cols <= n; cols++) {
-    var rows = Math.ceil(n / cols)
-    var tw = Math.min(maxW, (W - gap * (cols - 1)) / cols)
-    var th = tw * ratio
-    var fitH = (H - gap * (rows - 1)) / rows
-    if (th > fitH) { th = fitH; tw = th / ratio }
-    if (!(tw > 0 && th > 0)) continue
-    if (!best || tw > best.tw + 0.5) best = { cols: cols, rows: rows, tw: Math.floor(tw), th: Math.floor(th) }
-  }
-  if (!best) return []
-  var tiles = []
-  var totalH = best.rows * best.th + gap * (best.rows - 1)
-  var y0 = rect.y + Math.round((rect.height - totalH) / 2)
-  for (var i = 0; i < n; i++) {
-    var row = Math.floor(i / best.cols), col = i % best.cols
-    var inRow = row === best.rows - 1 ? n - row * best.cols : best.cols
-    var rowW = inRow * best.tw + gap * (inRow - 1)
-    var x0 = rect.x + Math.round((rect.width - rowW) / 2)
-    tiles.push({ x: x0 + col * (best.tw + gap), y: y0 + row * (best.th + gap), width: best.tw, height: best.th })
-  }
-  return tiles
 }
 
 // Lay tiles out in centred rows where every tile has the same height and a

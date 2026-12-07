@@ -271,26 +271,21 @@ test("zoneAt finds the offered zone under the pointer", () => {
   assert.equal(M.zoneAt([], 300, 300), null)
 })
 
-test("assistGrid keeps every tile inside the zone, same size, no overlap", () => {
-  const zone = { x: 1920, y: 0, width: 1920, height: 2136 }
-  for (const n of [1, 2, 3, 4, 5, 7, 12, 30]) {
-    const tiles = M.assistGrid(zone, n, { pad: 32, gap: 20, ratio: 0.72, maxWidth: 640 })
-    assert.equal(tiles.length, n)
-    for (const t of tiles) {
-      assert.ok(t.x >= zone.x + 32 && t.x + t.width <= zone.x + zone.width - 32, `n=${n} x`)
-      assert.ok(t.y >= zone.y + 32 && t.y + t.height <= zone.y + zone.height - 32, `n=${n} y`)
-      assert.equal(t.width, tiles[0].width)
-      assert.ok(t.width <= 640 && t.width >= 40, `n=${n} width ${t.width}`)
-    }
-    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
-      const a = tiles[i], b = tiles[j]
-      assert.ok(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, `n=${n} overlap`)
-    }
+test("assistPlan never offers windows on the skip list", () => {
+  const clients = [filling("0xa", "left"), win("0xb", 500, 500, 800, 600), win("0xc", -5000, 300, 800, 600)]
+  const plan = M.assistPlan(big, "left", -1, "0xa", clients, "1", {}, D, { "0xc": true })
+  eq(plan.candidates.map(c => c.address), ["0xb"])
+  assert.equal(M.assistPlan(big, "left", -1, "0xa", clients, "1", {}, D, { "0xb": true, "0xc": true }), null)
+})
+
+test("assistFlow: sixteen windows still fit a third of a 1080p screen", () => {
+  const zone = { x: 1280, y: 0, width: 640, height: 1056 }
+  const tiles = M.assistFlow(zone, Array(16).fill(1.78), { pad: 42, gap: 13, header: 36, inner: 10, maxPreview: 253 })
+  assert.equal(tiles.length, 16)
+  for (const t of tiles) {
+    assert.ok(t.x >= zone.x && t.x + t.width <= zone.x + zone.width, "x")
+    assert.ok(t.y >= zone.y && t.y + t.height <= zone.y + zone.height, "y")
   }
-  eq(M.assistGrid(zone, 0), [])
-  // a small quarter on 1080p still fits six windows
-  const small = M.assistGrid({ x: 0, y: 0, width: 960, height: 510 }, 6)
-  assert.ok(small.every(t => t.x >= 0 && t.y >= 0 && t.x + t.width <= 960 && t.y + t.height <= 510))
 })
 
 test("pickerCellAt returns the cell with its layout", () => {

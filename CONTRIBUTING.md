@@ -24,6 +24,10 @@ python3 tests/live.py
 # Show desktop, with real Super+clicks from a virtual mouse on workspace 9 (must be empty).
 python3 tests/live_desktop.py
 
+# Snap assist, with a virtual mouse and keyboard on workspace 9 (must be empty). Opens
+# three throwaway foot windows there and switches back when it is done.
+python3 tests/live_assist.py
+
 # Stalled compositor: runs HyprQueue in its own quickshell against a fake hyprctl
 # that never answers. Does not touch your running shell.
 tests/stall/run.sh
