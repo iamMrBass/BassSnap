@@ -14,6 +14,11 @@ All notable changes to BassSnap. Versions follow [Semantic Versioning](https://s
 - Hover any other empty zone and the choices move there, so you decide which spot to fill.
 - `omarchy-shell mrbass.bassnap assistDismiss` and `assistPick <address>`.
 
+### Fixed
+- Show desktop: Super + click on the desktop did nothing when another plugin kept a
+  full-screen layer up (desktop icons, a cursor effect). Layers that cover the whole
+  screen no longer count as "not the desktop"; bars and docks still do.
+
 ## [2.1.2] - 2026-12-06
 
 ### Fixed

@@ -160,6 +160,19 @@ test("isDesktopAt: windows (with titlebar), bars and outside the work area are n
   assert.equal(M.isDesktopAt(area, wins, [], {}, 500, 110, [0, 40, 0, 0]), false)
 })
 
+test("isBackdropLayer: full-screen layers and our own overlays are not obstacles; bars and docks are", () => {
+  const screen = { x: 0, y: 0, width: 3840, height: 2160 }
+  assert.equal(M.isBackdropLayer("bassdesk", { x: 0, y: 0, width: 3840, height: 2160 }, screen), true)
+  assert.equal(M.isBackdropLayer("wiggle-cursor-proxy", { x: 0, y: 0, width: 3840, height: 2160 }, screen), true)
+  assert.equal(M.isBackdropLayer("bassnap-assist", { x: 0, y: 0, width: 100, height: 100 }, screen), true)
+  assert.equal(M.isBackdropLayer("omarchy-notifications", { x: 3309, y: 0, width: 531, height: 2160 }, screen), true)
+  assert.equal(M.isBackdropLayer("omarchy-bar", { x: 0, y: 2136, width: 3840, height: 24 }, screen), false)
+  assert.equal(M.isBackdropLayer("omarchy-dock", { x: 0, y: 1942, width: 3840, height: 194 }, screen), false)
+  // a second monitor's full-screen layer is judged against its own screen
+  assert.equal(M.isBackdropLayer("x", { x: 3840, y: 0, width: 1920, height: 1080 }, { x: 3840, y: 0, width: 1920, height: 1080 }), true)
+  assert.equal(M.isBackdropLayer("x", { x: 0, y: 0, width: 3840, height: 2160 }, undefined), false)
+})
+
 test("flyAway sends each window past its nearest screen edge, beyond all monitors", () => {
   const screen = { x: 0, y: 0, width: 3840, height: 2160 }
   const bounds = { x: 0, y: 0, width: 5760, height: 2160 }   // second monitor on the right

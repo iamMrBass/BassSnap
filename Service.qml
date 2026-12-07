@@ -596,7 +596,14 @@ Item {
   property var hiddenByWs: ({})     // workspace id -> { focus, wins: [{address, at, size, floating}] }
   property bool desktopBusy: false
 
+  // Bars and docks: the layers a click can land on instead of the desktop.
   function layerRects(layers) {
+    var screens = ({})
+    for (var m = 0; m < monitors.length; m++) {
+      var s = Number(monitors[m].scale) > 0 ? Number(monitors[m].scale) : 1
+      screens[monitors[m].name] = { x: monitors[m].x, y: monitors[m].y,
+                                    width: Math.round(monitors[m].width / s), height: Math.round(monitors[m].height / s) }
+    }
     var out = []
     for (var mon in layers) {
       var lv = layers[mon] && layers[mon].levels
@@ -604,11 +611,9 @@ Item {
         if (String(k) === "0") continue                       // wallpaper
         for (var i = 0; i < lv[k].length; i++) {
           var l = lv[k][i]
-          var ns = String(l.namespace || "")
-          // Click-through overlays, and BassDesk's desktop layer, which covers
-          // the whole screen but is still the desktop.
-          if (ns.indexOf("bassnap") === 0 || ns === "bassdesk" || ns.indexOf("notification") >= 0) continue
-          out.push({ x: l.x, y: l.y, width: l.w, height: l.h })
+          var r = { x: l.x, y: l.y, width: l.w, height: l.h }
+          if (Snap.isBackdropLayer(String(l.namespace || ""), r, screens[mon])) continue
+          out.push(r)
         }
       }
     }

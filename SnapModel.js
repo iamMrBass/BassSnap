@@ -151,6 +151,18 @@ function inRect(r, x, y) {
   return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
 }
 
+// Layers that do not stand between a click and the desktop: our own overlays,
+// notification layers (click-through where empty), and any layer that covers
+// its whole screen. A bar or dock never does; a layer that does is a desktop
+// surface (icons) or a click-through effect overlay from another plugin, and
+// counting it would make every point "not desktop".
+function isBackdropLayer(namespace, rect, screen) {
+  if (namespace.indexOf("bassnap") === 0 || namespace.indexOf("notification") >= 0) return true
+  if (!screen) return false
+  return rect.x <= screen.x && rect.y <= screen.y
+    && rect.x + rect.width >= screen.x + screen.width && rect.y + rect.height >= screen.y + screen.height
+}
+
 // Is (x, y) on bare desktop? Not on any of `wins` (hyprctl clients, with their
 // titlebar/border: `deco` maps address -> [l, t, r, b], missing = `fallback`),
 // not on a bar/dock layer (`layers` = rects), and inside the work area.
