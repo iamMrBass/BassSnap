@@ -210,6 +210,7 @@ drag ends   ─▶ custom>>bassnap,drag-end
 | `manifest.json` | Omarchy plugin manifest |
 | `Service.qml` | Listens for drags, draws the outline and picker, places windows, IPC |
 | `SnapModel.js` | The geometry: zones, picker layout, event parsing (pure, unit-tested) |
+| `HyprQueue.qml` | Every call to Hyprland: capped, with deadlines, stale commands dropped |
 | `hypr-plugin/bassnap-drag.cpp` | Optional Hyprland add-on: drag events for every drag, titlebar sizes |
 | `tests/` | Unit tests and an end-to-end test against a live Hyprland |
 | `assets/` | Logo, icon and artwork |

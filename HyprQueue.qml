@@ -102,8 +102,15 @@ Item {
           hq.timedOut += 1
           hq.note("query " + q.cmd + " timed out after " + hq.queryDeadlineMs + " ms, killed")
           q.finish(null)        // unblock the caller now
-          q.running = false     // reap the process; its slot frees when it exits
+          q.running = false     // SIGTERM; the slot frees when the process exits
+          q.reap.restart()
         }
+      }
+
+      // Still alive a second after SIGTERM: force it.
+      property Timer reap: Timer {
+        interval: 1000
+        onTriggered: if (q.running) q.signal(9)
       }
     }
   }

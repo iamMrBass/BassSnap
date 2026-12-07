@@ -8,6 +8,12 @@ All notable changes to BassSnap. Versions follow [Semantic Versioning](https://s
 - Show desktop: windows no longer come back on their own. They used to return whenever
   one of them got focus, which a plain click on the desktop could trigger. Now only
   Super + click on the desktop or Super + D brings them back.
+- A frozen Hyprland can no longer make BassSnap pile up work. It now runs at most six
+  `hyprctl` queries at once and kills any that take longer than 1.5 s. Window commands
+  wait in a queue of at most eight, a newer command for the same window replaces the
+  older one, and commands that are more than 1.5 s old are discarded instead of run, so
+  nothing stale fires when Hyprland recovers. Repeated drag starts during a stall are
+  ignored. Covered by `tests/stall/run.sh`.
 
 ## [2.1.1] - 2026-12-06
 

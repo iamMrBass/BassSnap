@@ -20,13 +20,22 @@ node tests/snap-model.test.mjs
 # moves your cursor for a few seconds. It only ever snaps that window.
 foot --title SnapProbe sleep 60 &
 python3 tests/live.py
+
+# Show desktop, with real Super+clicks from a virtual mouse on workspace 9 (must be empty).
+python3 tests/live_desktop.py
+
+# Stalled compositor: runs HyprQueue in its own quickshell against a fake hyprctl
+# that never answers. Does not touch your running shell.
+tests/stall/run.sh
 ```
 
 ## Making changes
 
 - Keep geometry and parsing in `SnapModel.js` (pure functions, no Qt) and cover them in
   `tests/snap-model.test.mjs`.
-- `Service.qml` does the I/O: events, overlay drawing and `hyprctl` calls.
+- `Service.qml` does the I/O: events and overlay drawing. Every `hyprctl` call goes through
+  `HyprQueue.qml`, which caps processes, enforces deadlines and drops stale window commands.
+  Don't start a `Process` for `hyprctl` anywhere else.
 - If you change the Hyprland add-on, build it against your Hyprland and run `tests/live.py`.
 - Add a line to `CHANGELOG.md` under an "Unreleased" heading.
 - After editing the plugin in place, `omarchy restart shell` makes sure the new code is loaded.
