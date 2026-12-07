@@ -355,7 +355,6 @@ Item {
   property var assistView: null        // { screenName, area, zones }
   property var assistAllZones: []      // every zone offered when it opened
   property bool assistFresh: false
-  property bool assistGlide: false     // zone and tiles glide only between picks
   readonly property int assistMs: 280
   ListModel { id: assistModel }
   // Where the tiles are laid out. Lags `assist` by the first half of the
@@ -418,7 +417,6 @@ Item {
         var plan = Snap.assistPlan(p.area, p.zone, p.layout, p.addr, clients, ws, deco || {}, [0, 0, 0, 0])
         if (!plan) return
         root.assistHover = ""
-        root.assistGlide = false
         root.assistFresh = true
         root.assist = { screenName: p.screenName, area: p.area, zones: plan.zones, candidates: plan.candidates.slice(0, 16) }
         root.log("assist: " + plan.zones.length + " zone(s), " + plan.candidates.length + " window(s)")
@@ -450,7 +448,6 @@ Item {
     }
     if (!front) return false
     assistHover = ""
-    assistGlide = true
     assist = { screenName: a.screenName, area: a.area, zones: [front].concat(rest), candidates: a.candidates }
     root.log("assist focus " + zone)
     return true
