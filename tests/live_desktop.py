@@ -2,7 +2,8 @@
 """Live test for BassSnap show-desktop: real Super+click via a virtual
 mouse+keyboard on workspace 9 (empty), with 3 throwaway foot windows
 (2 floating, 1 tiled). Checks fly-off, click-on-window does nothing,
-fly-back to exact geometry, tiled stays tiled, Alt+Tab-style focus brings back."""
+fly-back to exact geometry, tiled stays tiled, and that nothing but
+Super+click / the desktop IPC brings them back."""
 import fcntl, json, os, struct, subprocess, sys, time
 
 WS = 9
@@ -124,13 +125,19 @@ try:
     expect("floating windows back at exact position+size", back["bsdesk1"] == before["bsdesk1"] and back["bsdesk2"] == before["bsdesk2"])
     expect("third window back exactly", back["bsdesk3"] == before["bsdesk3"])
 
-    # 5. away again, then focus one (Alt+Tab path) -> all come back
+    # 5. away again: ONLY Super+click / Super+D may bring them back
     D.super_click(*pt); time.sleep(0.5)
     expect("away again", all(not visible(c) for c in mine().values()))
     time.sleep(0.6)
-    disp(f'hl.dsp.focus({{ window = "address:{mine()["bsdesk2"]["address"]}" }})'); time.sleep(1.2)
+    disp(f'hl.dsp.focus({{ window = "address:{mine()["bsdesk2"]["address"]}" }})'); time.sleep(1.0)
+    expect("focusing a hidden window does NOT bring them back", all(not visible(c) for c in mine().values()))
+    D.super_click(*pt, mod=False); D.super_click(*pt, mod=False)
+    expect("plain double click on the desktop does NOT bring them back", all(not visible(c) for c in mine().values()))
+    time.sleep(3.0)
+    expect("still away after waiting", all(not visible(c) for c in mine().values()))
+    D.super_click(*pt); time.sleep(0.8)
     back2 = {n: geo(c) for n, c in mine().items()}
-    expect("focusing a hidden window brings all back", back2 == before)
+    expect("Super+click brings all back exactly", back2 == before)
     # 6. tiled window (fills the screen, so no desktop to click): keyboard/IPC path
     disp(f'hl.dsp.window.float({{ action = "disable", window = "address:{mine()["bsdesk1"]["address"]}" }})'); time.sleep(0.6)
     tb = geo(mine()["bsdesk1"])

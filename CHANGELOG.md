@@ -2,6 +2,19 @@
 
 All notable changes to BassSnap. Versions follow [Semantic Versioning](https://semver.org).
 
+## [2.1.2] - 2026-12-06
+
+### Fixed
+- Show desktop: windows no longer come back on their own. They used to return whenever
+  one of them got focus, which a plain click on the desktop could trigger. Now only
+  Super + click on the desktop or Super + D brings them back.
+- A frozen Hyprland can no longer make BassSnap pile up work. It now runs at most six
+  `hyprctl` queries at once and kills any that take longer than 1.5 s. Window commands
+  wait in a queue of at most eight, a newer command for the same window replaces the
+  older one, and commands that are more than 1.5 s old are discarded instead of run, so
+  nothing stale fires when Hyprland recovers. Repeated drag starts during a stall are
+  ignored. Covered by `tests/stall/run.sh`.
+
 ## [2.1.1] - 2026-12-06
 
 ### Fixed
@@ -12,7 +25,7 @@ All notable changes to BassSnap. Versions follow [Semantic Versioning](https://s
 
 ### Added
 - **Show desktop:** Super + click the empty desktop to fly every window on that screen off
-  past the nearest edge; Super + click again (or focus one of them) to bring them back to
+  past the nearest edge; Super + click again to bring them back to
   exactly where they were. Tiled windows go back to their tiles. Needs one new bind, see
   the README. Also on <kbd>Super</kbd> + <kbd>D</kbd> (`omarchy-shell mrbass.bassnap desktop`).
 
@@ -41,6 +54,7 @@ All notable changes to BassSnap. Versions follow [Semantic Versioning](https://s
 - First release as Window Snap: drag to edges and corners, layout picker, keyboard
   shortcuts with restore.
 
+[2.1.2]: https://github.com/iamMrBass/BassSnap/releases/tag/v2.1.2
 [2.1.1]: https://github.com/iamMrBass/BassSnap/releases/tag/v2.1.1
 [2.1.0]: https://github.com/iamMrBass/BassSnap/releases/tag/v2.1.0
 [2.0.0]: https://github.com/iamMrBass/BassSnap/releases/tag/v2.0.0

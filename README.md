@@ -48,9 +48,9 @@ let go on it to snap there. Thirds are great on wide and ultrawide monitors.
 
 **Show desktop.** <kbd>Super</kbd> + click on an empty bit of desktop and every window
 on that screen flies off past the nearest edge. <kbd>Super</kbd> + click the desktop again
-and they fly back to exactly where they were, tiled windows back in their tiles. Switching
-to one of them (Alt+Tab, the dock) brings them all back too. <kbd>Super</kbd> + <kbd>D</kbd>
-does the same from the keyboard, handy when windows cover the whole screen.
+and they fly back to exactly where they were, tiled windows back in their tiles.
+<kbd>Super</kbd> + <kbd>D</kbd> does the same from the keyboard, handy when windows cover
+the whole screen. Nothing else brings them back, so you can click around the desktop freely.
 
 **It gets the details right:**
 
@@ -210,6 +210,7 @@ drag ends   ─▶ custom>>bassnap,drag-end
 | `manifest.json` | Omarchy plugin manifest |
 | `Service.qml` | Listens for drags, draws the outline and picker, places windows, IPC |
 | `SnapModel.js` | The geometry: zones, picker layout, event parsing (pure, unit-tested) |
+| `HyprQueue.qml` | Every call to Hyprland: capped, with deadlines, stale commands dropped |
 | `hypr-plugin/bassnap-drag.cpp` | Optional Hyprland add-on: drag events for every drag, titlebar sizes |
 | `tests/` | Unit tests and an end-to-end test against a live Hyprland |
 | `assets/` | Logo, icon and artwork |
