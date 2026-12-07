@@ -51,56 +51,19 @@ Item {
   property var saved: ({})
 
   // ---------------------------------------------------------------- hyprctl
-  // Queries go through the request socket via a short-lived process; each
-  // is fire-and-collect so a slow answer never blocks the shell.
-  function hyprJson(cmd, onDone) {
-    var p = queryPool.shift()
-    if (!p) {
-      p = queryComponent.createObject(root)
-    }
-    p.onDone = onDone
-    p.command = ["hyprctl", "-j", cmd]
-    p.running = true
+  // All compositor access goes through HyprQueue: a fixed number of query
+  // processes, a deadline on each, and a short bounded queue of window
+  // commands that are discarded once stale. See HyprQueue.qml.
+  HyprQueue {
+    id: hypr
+    onNote: function(message) { root.log(message) }
   }
 
-  property var queryPool: []
-  Component {
-    id: queryComponent
-    Process {
-      id: q
-      property var onDone: null
-      stdout: StdioCollector { id: col; waitForEnd: true }
-      onExited: {
-        var cb = q.onDone
-        q.onDone = null
-        root.queryPool.push(q)
-        var parsed = null
-        try { parsed = JSON.parse(col.text || "null") } catch (e) { parsed = null }
-        if (cb) cb(parsed)
-      }
-    }
-  }
+  // The callback always runs exactly once; it gets null when the query was
+  // refused or timed out.
+  function hyprJson(cmd, onDone) { hypr.query(cmd, onDone) }
 
-  // Batches are serialised through one Process so a snap can't race the one
-  // before it, and nothing is destroyed from inside its own signal handler.
-  property var dispatchQueue: []
-
-  function dispatch(lua) {
-    dispatchQueue.push(lua)
-    pumpDispatch()
-  }
-
-  function pumpDispatch() {
-    if (dispatcher.running || dispatchQueue.length === 0) return
-    dispatcher.command = ["hyprctl", "--batch", dispatchQueue.shift()]
-    dispatcher.running = true
-  }
-
-  Process {
-    id: dispatcher
-    stdout: StdioCollector { waitForEnd: true }
-    onExited: root.pumpDispatch()
-  }
+  function dispatch(lua, opts) { hypr.dispatch(lua, opts) }
 
   // ------------------------------------------------------------- geometry
   function monitorAt(x, y) {
@@ -124,22 +87,41 @@ Item {
   }
 
   // ---------------------------------------------------------------- drag
+  // Arming a drag takes a few queries. Only one arming runs at a time, and a
+  // drag-end (or a failed query) cancels it, so repeated drag-starts during a
+  // compositor stall add no work and a late answer can't start a ghost drag.
+  property bool arming: false
+  property int armGeneration: 0
+
   function beginDrag(addrHint) {
-    root.log("drag-start hint=" + addrHint + " dragging=" + dragging)
-    if (dragging) return
+    root.log("drag-start hint=" + addrHint + " dragging=" + dragging + " arming=" + arming)
+    if (dragging || arming) return
     // A new gesture supersedes any settle/verify retry left over from the
     // previous one; otherwise a stale reapply can land on top of this drag.
     // The generation bump also disarms any verify callback already in flight.
     settle.stop()
     verify.stop()
     settle.generation += 1
+    arming = true
+    armGeneration += 1
+    var gen = armGeneration
+    function current() { return gen === root.armGeneration }
+    function giveUp(why) {
+      if (!current()) return
+      root.arming = false
+      root.log("drag not armed: " + why)
+    }
     hyprJson("cursorpos", function(cur) {
-      if (!cur) return
+      if (!current()) return
+      if (!cur) return giveUp("no cursor position")
       hyprJson("monitors", function(mons) {
-        if (!Array.isArray(mons)) return
+        if (!current()) return
+        if (!Array.isArray(mons)) return giveUp("no monitors")
         root.monitors = mons
         function arm(hit) {
-          if (!hit || !hit.address) return
+          if (!current()) return
+          if (!hit || !hit.address) return giveUp("no window")
+          root.arming = false
           root.dragWindow = hit
           root.dragAddress = String(hit.address)
           root.cursorX = cur.x
@@ -150,14 +132,15 @@ Item {
           root.pickerOpen = false
           poll.start()
         }
-        // The bass-snap-drag Hyprland plugin names the dragged window, so any
+        // The bassnap-drag Hyprland plugin names the dragged window, so any
         // drag (titlebar, Super+drag) is covered without guessing.
         if (addrHint) {
           root.hyprJson("clients", function(clients) {
-            if (!Array.isArray(clients)) { root.log("drag-start: clients query failed"); return }
+            if (!current()) return
+            if (!Array.isArray(clients)) return giveUp("clients query failed")
             for (var i = 0; i < clients.length; i++)
               if (String(clients[i].address) === addrHint) return arm(clients[i])
-            root.log("drag-start: no client " + addrHint)
+            giveUp("no client " + addrHint)
           })
           return
         }
@@ -217,6 +200,12 @@ Item {
   }
 
   function endDrag() {
+    if (arming) {
+      // Released before the drag finished arming: cancel it.
+      armGeneration += 1
+      arming = false
+      root.log("drag ended before it armed")
+    }
     if (!dragging) return
     poll.stop()
     var zone = pickerOpen && pickerZone ? pickerZone : hoverZone
@@ -325,15 +314,23 @@ Item {
         'dispatch hl.dsp.window.float({ action = "enable", window = ' + w + ' }); ' +
         'dispatch hl.dsp.window.resize({ x = ' + r.width + ', y = ' + r.height + ', window = ' + w + ' }); ' +
         'dispatch hl.dsp.window.move({ x = ' + r.x + ', y = ' + r.y + ', window = ' + w + ' }); ' +
-        'dispatch hl.dsp.focus({ window = ' + w + ' })'
+        'dispatch hl.dsp.focus({ window = ' + w + ' })',
+        { key: "win:" + addr }
       )
     })
   }
 
+  // Keyboard snaps and restores run one at a time: a held key or a stalled
+  // compositor can't stack them up.
+  property bool keyBusy: false
+
   function snapActive(zone) {
+    if (keyBusy) return
+    keyBusy = true
     hyprJson("activewindow", function(win) {
-      if (!win || !win.address) return
+      if (!win || !win.address) { root.keyBusy = false; return }
       hyprJson("monitors", function(mons) {
+        root.keyBusy = false
         if (!Array.isArray(mons)) return
         root.monitors = mons
         var mon = null
@@ -346,7 +343,10 @@ Item {
   }
 
   function restoreActive() {
+    if (keyBusy) return
+    keyBusy = true
     hyprJson("activewindow", function(win) {
+      root.keyBusy = false
       if (!win || !win.address) return
       var addr = String(win.address)
       var s = root.saved[addr]
@@ -356,10 +356,11 @@ Item {
         root.dispatch(
           'dispatch hl.dsp.window.float({ action = "enable", window = ' + w + ' }); ' +
           'dispatch hl.dsp.window.resize({ x = ' + s.size[0] + ', y = ' + s.size[1] + ', window = ' + w + ' }); ' +
-          'dispatch hl.dsp.window.move({ x = ' + s.at[0] + ', y = ' + s.at[1] + ', window = ' + w + ' })'
+          'dispatch hl.dsp.window.move({ x = ' + s.at[0] + ', y = ' + s.at[1] + ', window = ' + w + ' })',
+          { key: "win:" + addr }
         )
       } else {
-        root.dispatch('dispatch hl.dsp.window.float({ action = "disable", window = ' + w + ' })')
+        root.dispatch('dispatch hl.dsp.window.float({ action = "disable", window = ' + w + ' })', { key: "win:" + addr })
       }
       var next = ({})
       for (var k in root.saved) if (k !== addr) next[k] = root.saved[k]
@@ -460,7 +461,8 @@ Item {
       if (!keep.length) return
       root.setHidden(ws, { focus: active && active.address ? String(active.address) : "", wins: keep })
       root.log("fly off " + keep.length + " windows on ws " + ws)
-      root.dispatch(cmds.join("; "))
+      // If the command is discarded unrun, the windows never left: forget them.
+      root.dispatch(cmds.join("; "), { onDropped: function() { root.setHidden(ws, null) } })
     })
   }
 
@@ -469,8 +471,11 @@ Item {
     if (!entry) return
     setHidden(ws, null)
     hyprJson("clients", function(clients) {
+      // No answer from the compositor: the windows are still away, so keep
+      // their positions for the next try instead of forgetting them.
+      if (!Array.isArray(clients)) { root.setHidden(ws, entry); root.log("bring back: no client list, kept"); return }
       var alive = ({})
-      if (Array.isArray(clients)) for (var i = 0; i < clients.length; i++) alive[String(clients[i].address)] = true
+      for (var i = 0; i < clients.length; i++) alive[String(clients[i].address)] = true
       var cmds = []
       for (var j = 0; j < entry.wins.length; j++) {
         var s = entry.wins[j]
@@ -482,7 +487,9 @@ Item {
       if (entry.focus && alive[entry.focus])
         cmds.push('dispatch hl.dsp.focus({ window = "address:0x' + entry.focus.replace(/^0x/, "") + '" })')
       root.log("bring back " + entry.wins.length + " windows on ws " + ws)
-      if (cmds.length) root.dispatch(cmds.join("; "))
+      // If the command is discarded unrun, the windows are still away: keep
+      // their positions so the next Super+click / Super+D can bring them back.
+      if (cmds.length) root.dispatch(cmds.join("; "), { onDropped: function() { root.setHidden(ws, entry) } })
     })
   }
 
@@ -522,7 +529,8 @@ Item {
     function snap(zone: string): string { root.snapActive(zone); return "ok" }
     function restore(): string { root.restoreActive(); return "ok" }
     function state(): string {
-      return JSON.stringify({ dragging: root.dragging, zone: root.hoverZone, picker: root.pickerOpen, saved: Object.keys(root.saved), trace: root.trace })
+      return JSON.stringify({ dragging: root.dragging, arming: root.arming, zone: root.hoverZone, picker: root.pickerOpen,
+                              saved: Object.keys(root.saved), hypr: hypr.stats(), trace: root.trace })
     }
     function picker(): string {
       return JSON.stringify({ width: root.pickerWidth, height: root.pickerHeight, top: root.pickerTopMargin })
