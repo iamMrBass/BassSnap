@@ -605,7 +605,9 @@ Item {
         for (var i = 0; i < lv[k].length; i++) {
           var l = lv[k][i]
           var ns = String(l.namespace || "")
-          if (ns.indexOf("bassnap") === 0 || ns.indexOf("notification") >= 0) continue   // click-through overlays
+          // Click-through overlays, and BassDesk's desktop layer, which covers
+          // the whole screen but is still the desktop.
+          if (ns.indexOf("bassnap") === 0 || ns === "bassdesk" || ns.indexOf("notification") >= 0) continue
           out.push({ x: l.x, y: l.y, width: l.w, height: l.h })
         }
       }
