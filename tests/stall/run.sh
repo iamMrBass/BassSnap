@@ -4,16 +4,19 @@
 #   usage: tests/stall/run.sh        (needs quickshell and a Wayland session)
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-dir=$(mktemp -d); trap 'pkill -f "$dir/hang" 2>/dev/null; rm -rf "$dir"' EXIT
+dir=$(mktemp -d); trap 'pkill -f "$dir/hangsleep" 2>/dev/null; rm -rf "$dir"' EXIT
 cp "$here/shell.qml" "$here/../../HyprQueue.qml" "$dir/"
-printf '#!/bin/sh\necho "$$ $*" >> "%s/started"\nexec sleep 600 "%s/hang"\n' "$dir" "$dir" > "$dir/hang"
+# A hyprctl that never answers: it execs a private copy of sleep, so the
+# test can count exactly these processes.
+cp "$(command -v sleep)" "$dir/hangsleep"
+printf '#!/bin/sh\necho "$$ $*" >> "%s/started"\nexec "%s/hangsleep" 600\n' "$dir" "$dir" > "$dir/hang"
 printf '#!/bin/sh\necho "$*" >> "%s/ran"\necho "{\\"ok\\":1}"\n' "$dir" > "$dir/ok"
 chmod +x "$dir/hang" "$dir/ok"; : > "$dir/started"; : > "$dir/ran"
 
 STALL_DIR=$dir timeout 20 quickshell -p "$dir" > "$dir/log" 2>&1 &
 qs=$!
-sleep 1.0; peak=$(pgrep -fc "sleep 600 $dir/hang")
-sleep 3.2; after=$(pgrep -fc "sleep 600 $dir/hang")
+sleep 1.0; peak=$(pgrep -fc "$dir/hangsleep 600")
+sleep 3.2; after=$(pgrep -fc "$dir/hangsleep 600")
 wait $qs
 result=$(grep -o 'RESULT {.*' "$dir/log" | sed 's/^RESULT //')
 [ -n "$result" ] || { echo "FAIL: no result"; tail -20 "$dir/log"; exit 1; }
