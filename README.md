@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="assets/bassnap-lockup-transparent.svg" alt="BassSnap" width="560">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/bassnap-lockup-transparent.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/bassnap-lockup-transparent-light.svg">
+    <img src="assets/bassnap-lockup-transparent.svg" alt="BassSnap" width="560">
+  </picture>
 </p>
 
 <p align="center">
