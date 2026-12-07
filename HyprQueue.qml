@@ -132,11 +132,16 @@ Item {
     if (item.onDropped) Qt.callLater(item.onDropped, why)
   }
 
+  // `busy` is ours, not Process.running: that only turns true once the process
+  // has really started, so it can't gate a burst of calls in the same tick.
+  property bool busy: false
+
   function pump() {
-    if (runner.running) return
+    if (busy) return
     while (queue.length) {
       var item = queue.shift()
       if (Date.now() - item.at > commandTtlMs) { drop(item, "stale"); continue }
+      busy = true
       runner.current = item
       runner.killed = false
       runner.command = [bin, "--batch", item.lua]
@@ -147,18 +152,23 @@ Item {
     }
   }
 
+  function finishRun() {
+    if (!busy) return
+    runnerDeadline.stop()
+    runnerReap.stop()
+    var item = runner.current
+    runner.current = null
+    busy = false
+    if (runner.killed && item) drop(item, "timed out")
+    pump()
+  }
+
   Process {
     id: runner
     property var current: null
     property bool killed: false
     stdout: StdioCollector { waitForEnd: true }
-    onExited: {
-      runnerDeadline.stop()
-      var item = current
-      current = null
-      if (killed && item) hq.drop(item, "timed out")
-      hq.pump()
-    }
+    onExited: hq.finishRun()
   }
 
   Timer {
@@ -166,7 +176,18 @@ Item {
     interval: hq.commandDeadlineMs
     onTriggered: {
       runner.killed = true
-      runner.running = false
+      runner.running = false      // SIGTERM
+      runnerReap.restart()
+    }
+  }
+
+  // The batch ignored SIGTERM, or never started: force it and move on.
+  Timer {
+    id: runnerReap
+    interval: 1000
+    onTriggered: {
+      if (runner.running) runner.signal(9)
+      else hq.finishRun()
     }
   }
 }
