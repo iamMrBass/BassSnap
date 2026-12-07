@@ -244,6 +244,14 @@ finally:
         cx, cy = [int(float(v)) for v in orig_cur.split(",")]; disp(f"hl.dsp.cursor.move({{ x = {cx}, y = {cy} }})")
     except Exception: pass
 time.sleep(0.3)
-expect("windows on other workspaces are exactly where they were", others() == others_before)
+others_after = others()
+if others_after != others_before:
+    was = {o[0]: o[1:] for o in others_before}; now = {o[0]: o[1:] for o in others_after}
+    for k in sorted(set(was) | set(now)):
+        if was.get(k) != now.get(k): print("  other window", k, "was", was.get(k, "absent"), "now", now.get(k, "absent"))
+# Windows the user opened or closed during the run are not ours to judge: only ones present throughout count.
+both = set(o[0] for o in others_before) & set(o[0] for o in others_after)
+expect("windows on other workspaces are exactly where they were",
+       [o for o in others_after if o[0] in both] == [o for o in others_before if o[0] in both])
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)
