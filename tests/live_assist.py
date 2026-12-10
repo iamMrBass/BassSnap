@@ -117,6 +117,7 @@ orig_ws = j("activeworkspace")["id"]; orig_cur = hy("cursorpos").strip()
 others = lambda: sorted((c["address"], tuple(c["at"]), tuple(c["size"])) for c in j("clients") if not c["class"].startswith("bsas"))
 others_before = others()
 D = None
+test_addrs = []
 try:
     disp(f'hl.dsp.focus({{ workspace = "{WS}" }})'); time.sleep(0.5)
     if any(str(c["workspace"]["name"]) == str(WS) for c in j("clients")): sys.exit("workspace 9 is not empty")
@@ -127,6 +128,7 @@ try:
     for _ in range(50):
         if len(mine()) == 3: break
         time.sleep(0.1)
+    test_addrs[:] = [c["address"] for c in mine().values()]
     def scatter():
         place("bsas1", 1400, 300, 900, 600); place("bsas2", 2500, 1100, 1100, 520); place("bsas3", 600, 1200, 620, 700)
         time.sleep(0.7)
@@ -249,8 +251,14 @@ try:
     # 11. closing the window that was snapped ends the assist
     focus("bsas1"); ipc("snap", "left"); time.sleep(1.0)
     expect("assist up before the snapped window closes", state()["assist"] is not None)
-    disp(f'hl.dsp.window.close({{ window = "address:{mine()["bsas1"]["address"]}" }})'); time.sleep(0.8)
+    closing = mine()["bsas1"]["address"]
+    expect("snapped window is remembered for restore", closing in state()["saved"])
+    still_saved = [a for a in state()["saved"] if a != closing and a in [c["address"] for c in j("clients")]]
+    disp(f'hl.dsp.window.close({{ window = "address:{closing}" }})'); time.sleep(0.8)
     expect("closing the snapped window closes the assist", "bsas1" not in mine() and state()["assist"] is None)
+    # 12. a closed window's remembered pre-snap position is dropped
+    expect("closed window is no longer remembered for restore", closing not in state()["saved"])
+    expect("windows still open keep their remembered position", all(a in state()["saved"] for a in still_saved))
     print("trace:", state()["trace"][-8:])
 finally:
     if D: D.close()
@@ -260,7 +268,9 @@ finally:
     try:
         cx, cy = [int(float(v)) for v in orig_cur.split(",")]; disp(f"hl.dsp.cursor.move({{ x = {cx}, y = {cy} }})")
     except Exception: pass
-time.sleep(0.3)
+time.sleep(0.6)
+gone = set(test_addrs) - set(c["address"] for c in j("clients"))
+expect("no closed test window is left in the restore memory", not (gone & set(state()["saved"])))
 others_after = others()
 if others_after != others_before:
     was = {o[0]: o[1:] for o in others_before}; now = {o[0]: o[1:] for o in others_after}

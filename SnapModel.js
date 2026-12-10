@@ -138,6 +138,22 @@ function parseDrag(data) {
   return null
 }
 
+// The pre-snap geometry kept for "restore" is keyed by window address. A
+// closed window can never be restored, and Hyprland reuses addresses, so its
+// entry must go: otherwise a later window at the same address would "restore"
+// to a stranger's old position. `address` may come with or without 0x (socket2
+// sends it bare). Returns the same object when there is nothing to drop.
+function forgetSaved(saved, address) {
+  var want = String(address || "").replace(/^0x/i, "").toLowerCase()
+  if (!saved || !want) return saved
+  var next = ({}), dropped = false
+  for (var k in saved) {
+    if (String(k).replace(/^0x/i, "").toLowerCase() === want) dropped = true
+    else next[k] = saved[k]
+  }
+  return dropped ? next : saved
+}
+
 // ---------------------------------------------------------- show desktop
 // Super+click on the empty desktop flies the windows off screen; another
 // Super+click on the desktop brings them back. The Hyprland bind posts

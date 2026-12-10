@@ -15,6 +15,9 @@ All notable changes to BassSnap. Versions follow [Semantic Versioning](https://s
 - `omarchy-shell mrbass.bassnap assistDismiss` and `assistPick <address>`.
 
 ### Fixed
+- Restore memory: the position a window had before it was snapped is now forgotten when
+  that window closes. It used to stay until the shell restarted, and a new window that
+  got the same address could have been "restored" to the closed window's old spot.
 - Show desktop: Super + click on the desktop did nothing when another plugin kept a
   full-screen layer up (desktop icons, a cursor effect). Layers that cover the whole
   screen no longer count as "not the desktop"; bars and docks still do.

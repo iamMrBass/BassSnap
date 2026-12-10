@@ -741,6 +741,8 @@ Item {
         } else if (ev.name === "closewindow") {
           if (root.dragging && ev.data === root.dragAddress.replace(/^0x/, "")) root.endDrag()
           root.assistForget("0x" + ev.data)
+          var kept = Snap.forgetSaved(root.saved, ev.data)
+          if (kept !== root.saved) root.saved = kept
         } else if (root.assist && (ev.name === "workspace" || ev.name === "activespecial")) {
           // The windows on offer belong to the workspace that was just left.
           root.closeAssist("workspace changed")

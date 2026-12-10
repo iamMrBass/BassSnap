@@ -345,4 +345,25 @@ test("assistFlow: four windows in a quarter make two balanced rows and use the s
   assert.ok(Math.abs(left - right) <= 1)
 })
 
+test("forgetSaved: a closed window's pre-snap geometry is dropped, the rest kept", () => {
+  const saved = { "0x559f25e5f380": { floating: true, at: [10, 20], size: [300, 200] }, "0x559f2634f610": { floating: true, at: [75, 188], size: [2000, 1726] } }
+  // socket2 closewindow sends the address without 0x
+  const next = M.forgetSaved(saved, "559f25e5f380")
+  eq(Object.keys(next), ["0x559f2634f610"])
+  eq(next["0x559f2634f610"], saved["0x559f2634f610"])
+  eq(Object.keys(saved).length, 2)   // the input is not mutated
+  eq(Object.keys(M.forgetSaved(saved, "0x559F25E5F380")), ["0x559f2634f610"])   // 0x and case do not matter
+})
+
+test("forgetSaved: an unknown or empty address changes nothing and returns the same object", () => {
+  const saved = { "0x559f2634f610": { floating: false, at: [0, 0], size: [1, 1] } }
+  assert.equal(M.forgetSaved(saved, "559f25e5f380"), saved)
+  assert.equal(M.forgetSaved(saved, ""), saved)
+  assert.equal(M.forgetSaved(saved, undefined), saved)
+  // a longer address that merely ends the same is a different window
+  assert.equal(M.forgetSaved(saved, "1559f2634f610"), saved)
+  eq(M.forgetSaved({}, "559f2634f610"), {})
+  assert.equal(M.forgetSaved(null, "559f2634f610"), null)
+})
+
 console.log(`\n${passed} passed`)
