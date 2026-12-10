@@ -2,7 +2,7 @@
 
 All notable changes to BassSnap. Versions follow [Semantic Versioning](https://semver.org).
 
-## [2.2.0] - 2026-12-07
+## [2.2.0] - 2026-12-10
 
 ### Added
 - **Snap assist:** after you snap a window, the rest of that layout is offered to your
@@ -78,6 +78,7 @@ All notable changes to BassSnap. Versions follow [Semantic Versioning](https://s
 - First release as Window Snap: drag to edges and corners, layout picker, keyboard
   shortcuts with restore.
 
+[2.2.0]: https://github.com/iamMrBass/BassSnap/releases/tag/v2.2.0
 [2.1.2]: https://github.com/iamMrBass/BassSnap/releases/tag/v2.1.2
 [2.1.1]: https://github.com/iamMrBass/BassSnap/releases/tag/v2.1.1
 [2.1.0]: https://github.com/iamMrBass/BassSnap/releases/tag/v2.1.0
