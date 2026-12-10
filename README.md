@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/demo.gif" alt="BassSnap demo: windows dragged to the left edge and the corners snap into place, then the top-edge layout picker places a window in the left third" width="100%">
+  <img src="docs/demo.gif" alt="BassSnap demo: a window dragged to the top-left corner snaps to that quarter, snap assist offers the other two windows for the remaining quarters and each click fills one, then the top-edge layout picker places a window in the left half" width="100%">
 </p>
 
 ## What it does
@@ -50,6 +50,14 @@ let go on it to snap there. Thirds are great on wide and ultrawide monitors.
 | <kbd>Super</kbd> + <kbd>Alt</kbd> + <kbd>â†“</kbd> | **Restore** the window to exactly how it was (a tiled window goes back to tiled) |
 | <kbd>Super</kbd> + <kbd>D</kbd> | **Show desktop** (press again to bring the windows back) |
 
+**Snap assist.** Once a window is snapped, the empty part of that layout shows your other
+windows as tiles, each with a picture of the window. Click one and it snaps into place; if
+the layout has more empty zones, the next one is offered; hover a different empty zone and
+the choices move there. Click anywhere else, or press <kbd>Esc</kbd>, and it goes away
+without moving anything. Space that snapped windows already hold is never offered: a window
+in the left half takes both left quarters. The pictures are taken when the tiles appear and
+only drawn on your screen; nothing is saved or sent anywhere.
+
 **Show desktop.** <kbd>Super</kbd> + click on an empty bit of desktop and every window
 on that screen flies off past the nearest edge. <kbd>Super</kbd> + click the desktop again
 and they fly back to exactly where they were, tiled windows back in their tiles.
@@ -59,7 +67,9 @@ the whole screen. Nothing else brings them back, so you can click around the des
 **It gets the details right:**
 
 - Snapped windows stay clear of the bar and any other reserved edge.
-- Works per monitor, at any resolution and scale (tested on 4K).
+- Works at any resolution and scale (tested on 4K). Built to work per monitor, but so far
+  only tested with a single monitor; if something is off with two or more, please
+  [open an issue](https://github.com/iamMrBass/BassSnap/issues).
 - **Titlebars stay on screen.** Omarchy's floating windows have a titlebar above the
   window. BassSnap measures it and fits the window *and* its titlebar inside the zone,
   so nothing gets pushed off the top of the screen.
@@ -226,6 +236,7 @@ omarchy-shell mrbass.bassnap snap left   # left, right, top, bottom, top-left, â
                                          # center-third, right-two-thirds, maximize, center
 omarchy-shell mrbass.bassnap restore
 omarchy-shell mrbass.bassnap desktop     # show desktop toggle, e.g. for a key bind
+omarchy-shell mrbass.bassnap assistDismiss   # close snap assist
 omarchy-shell mrbass.bassnap state
 ```
 

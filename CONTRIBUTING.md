@@ -24,6 +24,10 @@ python3 tests/live.py
 # Show desktop, with real Super+clicks from a virtual mouse on workspace 9 (must be empty).
 python3 tests/live_desktop.py
 
+# Snap assist, with a virtual mouse and keyboard on workspace 9 (must be empty). Opens
+# three throwaway foot windows there and switches back when it is done.
+python3 tests/live_assist.py
+
 # Stalled compositor: runs HyprQueue in its own quickshell against a fake hyprctl
 # that never answers. Does not touch your running shell.
 tests/stall/run.sh
@@ -38,4 +42,8 @@ tests/stall/run.sh
   Don't start a `Process` for `hyprctl` anywhere else.
 - If you change the Hyprland add-on, build it against your Hyprland and run `tests/live.py`.
 - Add a line to `CHANGELOG.md` under an "Unreleased" heading.
+- If you change what the demo shows, re-record it: `python3 tools/record_demo.py` on the
+  desktop (uses empty workspace 9 for about 25 seconds and puts everything back), then
+  `python3 tools/make_demo_gif.py ~/Videos .` (needs ffmpeg, Pillow and cairosvg) writes
+  `docs/demo.gif`.
 - After editing the plugin in place, `omarchy restart shell` makes sure the new code is loaded.

@@ -138,6 +138,22 @@ function parseDrag(data) {
   return null
 }
 
+// The pre-snap geometry kept for "restore" is keyed by window address. A
+// closed window can never be restored, and Hyprland reuses addresses, so its
+// entry must go: otherwise a later window at the same address would "restore"
+// to a stranger's old position. `address` may come with or without 0x (socket2
+// sends it bare). Returns the same object when there is nothing to drop.
+function forgetSaved(saved, address) {
+  var want = String(address || "").replace(/^0x/i, "").toLowerCase()
+  if (!saved || !want) return saved
+  var next = ({}), dropped = false
+  for (var k in saved) {
+    if (String(k).replace(/^0x/i, "").toLowerCase() === want) dropped = true
+    else next[k] = saved[k]
+  }
+  return dropped ? next : saved
+}
+
 // ---------------------------------------------------------- show desktop
 // Super+click on the empty desktop flies the windows off screen; another
 // Super+click on the desktop brings them back. The Hyprland bind posts
@@ -149,6 +165,18 @@ function parseDesktopClick(data) {
 
 function inRect(r, x, y) {
   return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
+}
+
+// Layers that do not stand between a click and the desktop: our own overlays,
+// notification layers (click-through where empty), and any layer that covers
+// its whole screen. A bar or dock never does; a layer that does is a desktop
+// surface (icons) or a click-through effect overlay from another plugin, and
+// counting it would make every point "not desktop".
+function isBackdropLayer(namespace, rect, screen) {
+  if (namespace.indexOf("bassnap") === 0 || namespace.indexOf("notification") >= 0) return true
+  if (!screen) return false
+  return rect.x <= screen.x && rect.y <= screen.y
+    && rect.x + rect.width >= screen.x + screen.width && rect.y + rect.height >= screen.y + screen.height
 }
 
 // Is (x, y) on bare desktop? Not on any of `wins` (hyprctl clients, with their
@@ -198,4 +226,187 @@ function unionRect(rects) {
     x1 = Math.max(x1, r.x + r.width); y1 = Math.max(y1, r.y + r.height)
   }
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
+}
+
+// ------------------------------------------------------------ snap assist
+// After a window is snapped into one zone of a layout, the rest of that layout
+// is offered to the other windows: each still-empty zone shows the open
+// windows as tiles, and picking one snaps it there (like Windows' Snap Assist).
+
+function pickerCellAt(cells, cx, cy) {
+  for (var i = 0; i < cells.length; i++) if (inRect(cells[i], cx, cy)) return cells[i]
+  return null
+}
+
+// The layout a zone belongs to. `layoutIndex` is the picker thumbnail the zone
+// was chosen from; edge and corner snaps pass -1 and get the first layout that
+// has the zone. Layouts with a single zone (maximize) have nothing to assist.
+function layoutFor(zone, layoutIndex) {
+  var found = null
+  if (typeof layoutIndex === "number" && layoutIndex >= 0 && layoutIndex < LAYOUTS.length
+      && LAYOUTS[layoutIndex].indexOf(zone) >= 0) found = LAYOUTS[layoutIndex]
+  else if (zone === "top" || zone === "bottom") found = ["top", "bottom"]
+  else for (var i = 0; i < LAYOUTS.length && !found; i++) if (LAYOUTS[i].indexOf(zone) >= 0) found = LAYOUTS[i]
+  return found && found.length > 1 ? found : null
+}
+
+// A window's rect including its titlebar/border (`e` = [l, t, r, b]).
+function outerRect(win, e) {
+  return { x: win.at[0] - e[0], y: win.at[1] - e[1], width: win.size[0] + e[0] + e[2], height: win.size[1] + e[1] + e[3] }
+}
+
+function sameRect(a, b, tol) {
+  return Math.abs(a.x - b.x) <= tol && Math.abs(a.y - b.y) <= tol
+    && Math.abs(a.width - b.width) <= tol && Math.abs(a.height - b.height) <= tol
+}
+
+// Zones a window can be parked in. A window sitting in one of these counts as
+// "placed": it holds that space. Maximized and centred windows do not.
+var PLACE_ZONES = ["left", "right", "top", "bottom", "top-left", "top-right", "bottom-left", "bottom-right",
+  "left-third", "center-third", "right-third", "left-two-thirds", "right-two-thirds"]
+
+function placedZone(area, outer, tol) {
+  for (var i = 0; i < PLACE_ZONES.length; i++)
+    if (sameRect(outer, snapRect(area, PLACE_ZONES[i]), tol)) return PLACE_ZONES[i]
+  return null
+}
+
+function overlapArea(a, b) {
+  var w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)
+  var h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)
+  return w > 0 && h > 0 ? w * h : 0
+}
+
+// What to offer after `snapped` (address) landed in `zone`.
+//   clients   hyprctl clients; only those on workspace `wsName` count
+//   deco      address -> [l, t, r, b]; missing = `fallback`
+// Returns null when there is nothing to do, else
+//   { zones: [{ zone, rect }], candidates: [{ address, title, class, at, size, floating }] }
+// A zone is taken, and not offered, when windows already placed in a snap
+// zone cover half of it or more: a window in the left half takes both left
+// quarters. The windows holding a taken zone are not offered either.
+// Candidates are ordered most recently used first. `skip` (address -> true)
+// names windows that are never offered, e.g. ones show desktop has put away.
+function assistPlan(area, zone, layoutIndex, snapped, clients, wsName, deco, fallback, skip) {
+  var layout = layoutFor(zone, layoutIndex)
+  if (!area || !layout) return null
+  var fb = fallback || [0, 0, 0, 0]
+  var wins = []
+  for (var i = 0; i < (clients || []).length; i++) {
+    var c = clients[i]
+    if (!c || !c.address || String(c.address) === String(snapped)) continue
+    if (skip && skip[c.address]) continue
+    if (c.mapped === false || c.hidden || c.pinned || c.fullscreen) continue
+    if (!c.workspace || String(c.workspace.name) !== String(wsName)) continue
+    if (!Array.isArray(c.at) || !Array.isArray(c.size) || !(c.size[0] > 1 && c.size[1] > 1)) continue
+    if (!c.title && !c.class) continue
+    var o = outerRect(c, (deco && deco[c.address]) || fb)
+    wins.push({ client: c, outer: o, placed: placedZone(area, o, 12) !== null })
+  }
+  var holding = {}
+  var zones = []
+  for (var z = 0; z < layout.length; z++) {
+    if (layout[z] === zone) continue
+    var rect = snapRect(area, layout[z])
+    var size = rect.width * rect.height
+    var covered = 0, holders = []
+    for (var w = 0; w < wins.length; w++) {
+      if (!wins[w].placed) continue
+      var part = overlapArea(wins[w].outer, rect) / size
+      if (part >= 0.25) { covered += part; holders.push(wins[w].client.address) }
+    }
+    if (covered >= 0.5) for (var h = 0; h < holders.length; h++) holding[holders[h]] = true
+    else zones.push({ zone: layout[z], rect: rect })
+  }
+  var candidates = []
+  for (var k = 0; k < wins.length; k++) {
+    var x = wins[k].client
+    if (holding[x.address]) continue
+    candidates.push({ address: String(x.address), title: String(x.title || x.class || ""), class: String(x.class || ""),
+                      at: x.at, size: x.size, floating: !!x.floating, order: Number(x.focusHistoryID) || 0 })
+  }
+  candidates.sort(function(a, b) { return a.order - b.order })
+  if (!zones.length || !candidates.length) return null
+  return { zones: zones, candidates: candidates }
+}
+
+// The offered zone under the pointer, or null.
+function zoneAt(zones, x, y) {
+  for (var i = 0; i < (zones || []).length; i++) if (inRect(zones[i].rect, x, y)) return zones[i].zone
+  return null
+}
+
+// Lay tiles out in centred rows where every tile has the same height and a
+// width that follows its window's shape, so each preview fills its tile with
+// the same margin all round (no letterbox bands). `aspects` = width / height
+// per window. A tile is `header` tall above its preview and has `inner` px
+// around it. Rows are balanced, and the preview height is the largest that
+// fits, up to `maxPreview`.
+function assistFlow(rect, aspects, opts) {
+  var o = opts || {}
+  var pad = o.pad === undefined ? 32 : o.pad
+  var gap = o.gap === undefined ? 20 : o.gap
+  var header = o.header === undefined ? 34 : o.header
+  var inner = o.inner === undefined ? 10 : o.inner
+  var maxPreview = o.maxPreview === undefined ? 480 : o.maxPreview
+  var lo = o.minAspect === undefined ? 0.7 : o.minAspect
+  var hi = o.maxAspect === undefined ? 2.2 : o.maxAspect
+  var n = (aspects || []).length
+  if (!n) return []
+  var W = rect.width - pad * 2, H = rect.height - pad * 2
+  var a = []
+  for (var i = 0; i < n; i++) {
+    var v = Number(aspects[i])
+    a.push(Math.min(hi, Math.max(lo, v > 0 ? v : 1.6)))
+  }
+  function widths(ph) { return a.map(function(x) { return Math.round(x * ph) + inner * 2 }) }
+  // Greedy wrap at `limit`; returns rows of indexes, or null if a tile is wider than the limit.
+  function wrap(ws, limit) {
+    var rows = [[]], used = 0
+    for (var i = 0; i < ws.length; i++) {
+      if (ws[i] > limit) return null
+      var need = (rows[rows.length - 1].length ? gap : 0) + ws[i]
+      if (used + need > limit && rows[rows.length - 1].length) { rows.push([]); used = 0; need = ws[i] }
+      rows[rows.length - 1].push(i)
+      used += need
+    }
+    return rows
+  }
+  function fits(ph) {
+    var rows = wrap(widths(ph), W)
+    if (!rows) return null
+    var th = header + ph + inner
+    return rows.length * th + gap * (rows.length - 1) <= H ? rows : null
+  }
+  var best = 0
+  for (var a0 = 24, b0 = Math.max(24, Math.floor(maxPreview)); a0 <= b0;) {
+    var mid = Math.floor((a0 + b0) / 2)
+    if (fits(mid)) { best = mid; a0 = mid + 1 } else b0 = mid - 1
+  }
+  if (!best) best = 24
+  var ws = widths(best)
+  var rows = wrap(ws, W) || [ws.map(function(_, i) { return i })]
+  // Balance: the narrowest wrap limit that keeps the same number of rows.
+  var count = rows.length
+  for (var l = 0, r = W; l <= r;) {
+    var m = Math.floor((l + r) / 2)
+    var t = wrap(ws, m)
+    if (t && t.length <= count) { rows = t; r = m - 1 } else l = m + 1
+  }
+  var th = header + best + inner
+  var totalH = rows.length * th + gap * (rows.length - 1)
+  var y = rect.y + Math.round((rect.height - totalH) / 2)
+  var tiles = []
+  for (var ri = 0; ri < rows.length; ri++) {
+    var rowW = 0
+    for (var c = 0; c < rows[ri].length; c++) rowW += ws[rows[ri][c]] + (c ? gap : 0)
+    var x = rect.x + Math.round((rect.width - rowW) / 2)
+    for (var c2 = 0; c2 < rows[ri].length; c2++) {
+      var idx = rows[ri][c2]
+      tiles[idx] = { x: x, y: y, width: ws[idx], height: th }
+      x += ws[idx] + gap
+    }
+    y += th + gap
+  }
+  return tiles
 }

@@ -1,9 +1,11 @@
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
+import qs.Ui
 import "SnapModel.js" as Snap
 
 // BassSnap service. Runs for the whole session inside omarchy-shell.
@@ -44,6 +46,7 @@ Item {
   property bool pickerOpen: false
   property string pickerZone: ""          // zone under cursor inside the picker
   property var pickerCells: []
+  property int pickerLayout: -1           // picker thumbnail the hovered cell belongs to
   property var previewRect: null          // logical global rect to outline
   readonly property bool overlayVisible: dragging && (previewRect !== null || pickerOpen)
 
@@ -96,6 +99,7 @@ Item {
   function beginDrag(addrHint) {
     root.log("drag-start hint=" + addrHint + " dragging=" + dragging + " arming=" + arming)
     if (dragging || arming) return
+    closeAssist("drag")
     // A new gesture supersedes any settle/verify retry left over from the
     // previous one; otherwise a stale reapply can land on top of this drag.
     // The generation bump also disarms any verify callback already in flight.
@@ -130,6 +134,7 @@ Item {
           root.hoverZone = ""
           root.previewRect = null
           root.pickerOpen = false
+          root.pickerLayout = -1
           poll.start()
         }
         // The bassnap-drag Hyprland plugin names the dragged window, so any
@@ -173,8 +178,10 @@ Item {
       if (root.pickerOpen && box) {
         var cells = Snap.pickerCells(box)
         if (JSON.stringify(cells) !== JSON.stringify(root.pickerCells)) root.pickerCells = cells
-        var z = Snap.pickerHit(cells, cur.x, cur.y)
+        var cell = Snap.pickerCellAt(cells, cur.x, cur.y)
+        var z = cell ? cell.zone : null
         root.pickerZone = z || ""
+        root.pickerLayout = cell ? cell.layout : -1
         var insideBox = cur.x >= box.x && cur.x < box.x + box.width && cur.y >= box.y && cur.y < box.y + box.height
         if (insideBox) {
           root.previewRect = z ? Snap.snapRect(root.area, z) : null
@@ -209,6 +216,7 @@ Item {
     if (!dragging) return
     poll.stop()
     var zone = pickerOpen && pickerZone ? pickerZone : hoverZone
+    var layout = pickerOpen && pickerZone ? pickerLayout : -1
     var addr = dragAddress
     var original = dragWindow
     var a = area
@@ -227,6 +235,7 @@ Item {
     settle.addr = addr
     settle.original = original
     settle.area = a
+    settle.layout = layout
     settle.attempts = 0
     settle.generation += 1
     settle.restart()
@@ -239,13 +248,16 @@ Item {
     property string addr: ""
     property var original: null
     property var area: null
+    property int layout: -1
     property int attempts: 0
     property int generation: 0
     property var target: null     // where the window itself must land (zone minus decorations)
     onTriggered: {
       root.area = settle.area
       settle.target = null
-      root.applySnap(settle.addr, settle.zone, settle.original)
+      root.reapplying = settle.attempts > 0
+      root.applySnap(settle.addr, settle.zone, settle.original, settle.layout)
+      root.reapplying = false
       settle.attempts += 1
       // Verify: if the window didn't land, apply once more a beat later.
       verify.restart()
@@ -301,7 +313,10 @@ Item {
     })
   }
 
-  function applySnap(addr, zone, original) {
+  property bool reapplying: false
+  function applySnap(addr, zone, original, layout) {
+    var again = reapplying       // read now: the callback below runs after it is reset
+    if (!again) closeAssist("snap")
     if (!area) { root.log("applySnap no area"); return }
     var zr = Snap.snapRect(area, zone)
     if (!zr) { root.log("applySnap bad zone " + zone); return }
@@ -317,7 +332,207 @@ Item {
         'dispatch hl.dsp.focus({ window = ' + w + ' })',
         { key: "win:" + addr }
       )
+      // Offer the rest of the layout to the other windows once this one has
+      // landed. A reapply restarts the wait.
+      if (again) return
+      assistDelay.pending = { addr: addr, zone: zone, layout: layout === undefined ? -1 : layout,
+                              area: root.area, screenName: root.screenName }
+      assistDelay.restart()
     })
+  }
+
+  // --------------------------------------------------------- snap assist
+  // After a snap, every still-empty zone of that layout is offered to the
+  // other windows on the workspace: the next empty zone shows them as tiles.
+  // Click a tile and that window snaps there; click anywhere else (or press
+  // Escape) and the assist goes away. Nothing moves unless a tile is clicked.
+  property bool assistEnabled: true
+  property var assist: null         // { screenName, area, zones: [{zone, rect}], candidates: [...] }
+  property int assistGeneration: 0
+  property string assistHover: ""
+  // What is drawn. Follows `assist`, but keeps the last one while it fades
+  // out. The tiles live in a ListModel so a pick removes one row instead of
+  // rebuilding every tile (and re-taking every preview).
+  property var assistView: null        // { screenName, area, zones }
+  property var assistAllZones: []      // every zone offered when it opened
+  property bool assistFresh: false
+  ListModel { id: assistModel }
+  // Where the tiles are laid out. Lags `assist` by the first half of the
+  // cross-fade, so the tiles change zone while they are invisible.
+  property var assistTileRect: null
+  onAssistChanged: {
+    if (!assist) return
+    assistView = { screenName: assist.screenName, area: assist.area, zones: assist.zones }
+    if (assistFresh) {
+      assistFresh = false
+      assistAllZones = assist.zones
+      assistModel.clear()
+      for (var i = 0; i < assist.candidates.length; i++) {
+        var c = assist.candidates[i]
+        assistModel.append({ address: c.address, title: c.title, appClass: c.class,
+                             aspect: c.size[1] > 0 ? c.size[0] / c.size[1] : 1.6 })
+      }
+      assistTileRect = assist.zones[0].rect
+      tileSwap.stop()
+      tileLayer.opacity = 1
+      return
+    }
+    // Another zone, or one window fewer: fade the tiles out, swap, fade in.
+    tileSwap.restart()
+  }
+  function assistApplyTiles() {
+    if (!assist) return
+    assistTileRect = assist.zones[0].rect
+    var keep = ({})
+    for (var k = 0; k < assist.candidates.length; k++) keep[assist.candidates[k].address] = true
+    for (var r = assistModel.count - 1; r >= 0; r--) if (!keep[assistModel.get(r).address]) assistModel.remove(r)
+  }
+  // Tile metrics, shared by the layout and the tile itself.
+  readonly property int assistHeader: Style.space(36)
+  readonly property int assistInner: Style.space(10)
+  readonly property var assistTiles: {
+    if (!assistView || !assistTileRect) return []
+    var a = assistView.area
+    var aspects = []
+    for (var i = 0; i < assistModel.count; i++) aspects.push(assistModel.get(i).aspect)
+    return Snap.assistFlow(assistTileRect, aspects, {
+      pad: Math.round(a.height * 0.04), gap: Math.round(a.height * 0.012),
+      header: assistHeader, inner: assistInner, maxPreview: Math.round(a.height * 0.24)
+    })
+  }
+
+  Timer {
+    id: assistDelay
+    interval: 90
+    property var pending: null
+    onTriggered: { var p = pending; pending = null; if (p) root.openAssist(p) }
+  }
+
+  function openAssist(p) {
+    if (!assistEnabled || dragging || arming) return
+    assistGeneration += 1
+    var gen = assistGeneration
+    hyprJson("clients", function(clients) {
+      if (gen !== root.assistGeneration || !Array.isArray(clients)) return
+      var ws = null
+      for (var i = 0; i < clients.length; i++)
+        if (String(clients[i].address) === p.addr && clients[i].workspace) ws = String(clients[i].workspace.name)
+      if (ws === null) return
+      root.hyprJson("snapdeco", function(deco) {
+        if (gen !== root.assistGeneration || root.dragging || root.arming) return
+        var away = ({})
+        for (var h in root.hiddenByWs) {
+          var hw = root.hiddenByWs[h].wins || []
+          for (var j = 0; j < hw.length; j++) away[hw[j].address] = true
+        }
+        var plan = Snap.assistPlan(p.area, p.zone, p.layout, p.addr, clients, ws, deco || {}, [0, 0, 0, 0], away)
+        if (!plan) return
+        root.assistHover = ""
+        root.assistFresh = true
+        root.assist = { screenName: p.screenName, area: p.area, snapped: p.addr, zones: plan.zones, candidates: plan.candidates.slice(0, 16) }
+        root.log("assist: " + plan.zones.length + " zone(s), " + plan.candidates.length + " window(s)")
+      })
+    })
+  }
+
+  // Hover another offered zone and the choices move there: the pointer picks
+  // which zone is being filled. A short dwell keeps a pass-through from
+  // dragging the tiles along.
+  Timer { id: assistDwell; interval: 110; property string zone: ""; onTriggered: root.focusAssist(zone) }
+
+  function assistPointer(x, y) {
+    if (!assist) return
+    var z = Snap.zoneAt(assist.zones, x, y)
+    if (!z || z === assist.zones[0].zone) { assistDwell.stop(); return }
+    if (assistDwell.running && assistDwell.zone === z) return
+    assistDwell.zone = z
+    assistDwell.restart()
+  }
+
+  function focusAssist(zone) {
+    var a = assist
+    if (!a || a.zones[0].zone === zone) return false
+    var front = null, rest = []
+    for (var i = 0; i < a.zones.length; i++) {
+      if (a.zones[i].zone === zone) front = a.zones[i]
+      else rest.push(a.zones[i])
+    }
+    if (!front) return false
+    assistHover = ""
+    assist = assistWith(a, [front].concat(rest), a.candidates)
+    root.log("assist focus " + zone)
+    return true
+  }
+
+  function closeAssist(why) {
+    assistDwell.stop()
+    assistDelay.stop()
+    assistDelay.pending = null
+    assistGeneration += 1
+    if (!assist) return
+    assist = null
+    assistHover = ""
+    root.log("assist closed: " + why)
+  }
+
+  function pickAssist(address) {
+    var a = assist
+    if (!a) return false
+    var picked = null, rest = []
+    for (var i = 0; i < a.candidates.length; i++) {
+      if (a.candidates[i].address === address) picked = a.candidates[i]
+      else rest.push(a.candidates[i])
+    }
+    if (!picked) return false
+    var zone = a.zones[0]
+    remember(address, picked)
+    root.log("assist pick " + address + " -> " + zone.zone)
+    withDecorations(address, zone.rect, function(r) {
+      var w = '"address:0x' + address.replace(/^0x/, "") + '"'
+      root.dispatch(
+        'dispatch hl.dsp.window.float({ action = "enable", window = ' + w + ' }); ' +
+        'dispatch hl.dsp.window.resize({ x = ' + r.width + ', y = ' + r.height + ', window = ' + w + ' }); ' +
+        'dispatch hl.dsp.window.move({ x = ' + r.x + ', y = ' + r.y + ', window = ' + w + ' }); ' +
+        'dispatch hl.dsp.window.alter_zorder({ mode = "top", window = ' + w + ' }); ' +
+        'dispatch hl.dsp.focus({ window = ' + w + ' })',
+        { key: "win:" + address }
+      )
+    })
+    var zones = a.zones.slice(1)
+    assistHover = ""
+    if (zones.length && rest.length) assist = assistWith(a, zones, rest)
+    else { assist = null; root.log("assist done") }
+    return true
+  }
+
+  function assistWith(a, zones, candidates) {
+    return { screenName: a.screenName, area: a.area, snapped: a.snapped, zones: zones, candidates: candidates }
+  }
+
+  // A window closed while the assist is showing: the snapped one ends it, a
+  // candidate just drops out.
+  function assistForget(address) {
+    var a = assist
+    if (!a) return
+    if (a.snapped === address) return closeAssist("snapped window closed")
+    var rest = a.candidates.filter(function(c) { return c.address !== address })
+    if (rest.length === a.candidates.length) return
+    if (!rest.length) return closeAssist("no windows left")
+    assist = assistWith(a, a.zones, rest)
+  }
+
+  function toplevelFor(address) {
+    var want = String(address).replace(/^0x/, "").toLowerCase()
+    var list = Hyprland.toplevels ? Hyprland.toplevels.values : []
+    for (var i = 0; i < list.length; i++)
+      if (String(list[i].address).replace(/^0x/, "").toLowerCase() === want) return list[i].wayland || null
+    return null
+  }
+
+  function iconFor(appClass) {
+    var entry = appClass ? DesktopEntries.heuristicLookup(appClass) : null
+    var path = entry && entry.icon ? Quickshell.iconPath(entry.icon, true) : ""
+    return path || Quickshell.iconPath("application-x-executable", true)
   }
 
   // Keyboard snaps and restores run one at a time: a held key or a stalled
@@ -337,12 +552,14 @@ Item {
         for (var i = 0; i < mons.length; i++) if (mons[i].id === win.monitor) mon = mons[i]
         if (!mon) return
         root.area = Snap.workArea(mon)
-        root.applySnap(String(win.address), zone, win)
+        root.screenName = String(mon.name || "")
+        root.applySnap(String(win.address), zone, win, -1)
       })
     })
   }
 
   function restoreActive() {
+    closeAssist("restore")
     if (keyBusy) return
     keyBusy = true
     hyprJson("activewindow", function(win) {
@@ -379,7 +596,14 @@ Item {
   property var hiddenByWs: ({})     // workspace id -> { focus, wins: [{address, at, size, floating}] }
   property bool desktopBusy: false
 
+  // Bars and docks: the layers a click can land on instead of the desktop.
   function layerRects(layers) {
+    var screens = ({})
+    for (var m = 0; m < monitors.length; m++) {
+      var s = Number(monitors[m].scale) > 0 ? Number(monitors[m].scale) : 1
+      screens[monitors[m].name] = { x: monitors[m].x, y: monitors[m].y,
+                                    width: Math.round(monitors[m].width / s), height: Math.round(monitors[m].height / s) }
+    }
     var out = []
     for (var mon in layers) {
       var lv = layers[mon] && layers[mon].levels
@@ -387,9 +611,9 @@ Item {
         if (String(k) === "0") continue                       // wallpaper
         for (var i = 0; i < lv[k].length; i++) {
           var l = lv[k][i]
-          var ns = String(l.namespace || "")
-          if (ns === "bassnap" || ns.indexOf("notification") >= 0) continue   // click-through overlays
-          out.push({ x: l.x, y: l.y, width: l.w, height: l.h })
+          var r = { x: l.x, y: l.y, width: l.w, height: l.h }
+          if (Snap.isBackdropLayer(String(l.namespace || ""), r, screens[mon])) continue
+          out.push(r)
         }
       }
     }
@@ -405,6 +629,7 @@ Item {
 
   function desktopClick(x, y, force) {
     if (desktopBusy) return
+    closeAssist("show desktop")
     desktopBusy = true
     hyprJson("monitors", function(mons) {
       if (!Array.isArray(mons)) { root.desktopBusy = false; return }
@@ -513,8 +738,14 @@ Item {
           if (!drag) return
           if (drag.phase === "start") root.beginDrag(drag.address)
           else root.endDrag()
-        } else if (ev.name === "closewindow" && root.dragging && ev.data === root.dragAddress.replace(/^0x/, "")) {
-          root.endDrag()
+        } else if (ev.name === "closewindow") {
+          if (root.dragging && ev.data === root.dragAddress.replace(/^0x/, "")) root.endDrag()
+          root.assistForget("0x" + ev.data)
+          var kept = Snap.forgetSaved(root.saved, ev.data)
+          if (kept !== root.saved) root.saved = kept
+        } else if (root.assist && (ev.name === "workspace" || ev.name === "activespecial")) {
+          // The windows on offer belong to the workspace that was just left.
+          root.closeAssist("workspace changed")
         }
       }
     }
@@ -530,8 +761,16 @@ Item {
     function restore(): string { root.restoreActive(); return "ok" }
     function state(): string {
       return JSON.stringify({ dragging: root.dragging, arming: root.arming, zone: root.hoverZone, picker: root.pickerOpen,
-                              saved: Object.keys(root.saved), hypr: hypr.stats(), trace: root.trace })
+                              assist: root.assist ? { zone: root.assist.zones[0].zone, rect: root.assist.zones[0].rect,
+                                zones: root.assist.zones.map(function(z) { return z.zone }),
+                                candidates: root.assist.candidates.map(function(c) { return { address: c.address, title: c.title } }),
+                                tiles: root.assistTiles } : null,
+                              saved: Object.keys(root.saved), animations: !Style.reduceMotion, hypr: hypr.stats(), trace: root.trace })
     }
+    // Snap assist: pick a window for the offered zone, or dismiss it.
+    function assistPick(address: string): string { return root.pickAssist(address) ? "ok" : "none" }
+    function assistFocus(zone: string): string { return root.focusAssist(zone) ? "ok" : "none" }
+    function assistDismiss(): string { root.closeAssist("ipc"); return "ok" }
     function picker(): string {
       return JSON.stringify({ width: root.pickerWidth, height: root.pickerHeight, top: root.pickerTopMargin })
     }
@@ -588,7 +827,7 @@ Item {
         }
         opacity: panel.mine && root.previewRect !== null ? 1 : 0
         visible: opacity > 0.001
-        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: Style.duration(150); easing.type: Easing.OutCubic } }
         x: retainedRect.x - panel.ox + 6
         y: retainedRect.y - panel.oy + 6
         width: Math.max(0, retainedRect.width - 12)
@@ -597,10 +836,10 @@ Item {
         color: Util.alpha(Commons.Color.accent, 0.20)
         border.color: Commons.Color.accent
         border.width: 2
-        Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-        Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-        Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-        Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        Behavior on x { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutQuart } }
+        Behavior on y { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutQuart } }
+        Behavior on width { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutQuart } }
+        Behavior on height { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutQuart } }
 
         // Inner light line so the frame separates from windows of the same hue.
         Rectangle {
@@ -624,6 +863,7 @@ Item {
           Text {
             id: label
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: (({ "left": "←", "right": "→", "top": "↑", "bottom": "↓",
               "top left": "↖", "top right": "↗", "bottom left": "↙", "bottom right": "↘",
               "left third": "←", "right third": "→", "center third": "↔",
@@ -651,7 +891,7 @@ Item {
         border.width: 1
         opacity: panel.mine && root.pickerOpen ? 1 : 0
         transform: Translate { y: (1 - card.opacity) * -10 }
-        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutQuart } }
 
         // Compact picker: thumbnails only; the destination label stays in the outline.
 
@@ -668,9 +908,201 @@ Item {
             color: hot ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.18)
             border.color: hot ? Commons.Color.foreground : Util.alpha(Commons.Color.popups.text, 0.55)
             border.width: hot ? 2 : 1
-            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
-            Behavior on border.color { ColorAnimation { duration: 140 } }
+            Behavior on color { ColorAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic } }
+            Behavior on border.color { ColorAnimation { duration: Style.duration(140) } }
 
+          }
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------- snap assist
+  // Takes clicks and Escape while it is showing; the snapped window stays
+  // fully visible, the zones still on offer are dimmed. Nothing travels: the
+  // whole thing fades in once the surface is up and fades out on close, the
+  // tiles cross-fade into the next zone, and a filled zone fades away.
+  OverlayWindow {
+    id: assistWindow
+    shown: root.assist !== null || fader.opacity > 0.001
+    WlrLayershell.namespace: "bassnap-assist"
+
+    readonly property var wantScreen: {
+      var name = root.assistView ? root.assistView.screenName : ""
+      for (var i = 0; i < Quickshell.screens.length; i++)
+        if (String(Quickshell.screens[i].name) === name) return Quickshell.screens[i]
+      return null
+    }
+    Binding { target: assistWindow; property: "screen"; value: assistWindow.wantScreen; when: !!assistWindow.wantScreen }
+
+    readonly property real ox: screen ? screen.x : 0
+    readonly property real oy: screen ? screen.y : 0
+    // Start the fade and the tiles only once the surface is really on screen.
+    readonly property bool live: root.assist !== null && contentRevealed
+
+    MouseArea {
+      anchors.fill: parent
+      enabled: root.assist !== null
+      hoverEnabled: true
+      acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+      onPositionChanged: function(mouse) { root.assistPointer(mouse.x + assistWindow.ox, mouse.y + assistWindow.oy) }
+      onClicked: root.closeAssist("clicked away")
+    }
+
+    Item {
+      anchors.fill: parent
+      focus: true
+      Keys.onPressed: function(event) {
+        if (event.key === Qt.Key_Escape) { root.closeAssist("escape"); event.accepted = true }
+      }
+    }
+
+    Item {
+      id: fader
+      anchors.fill: parent
+      opacity: assistWindow.live ? 1 : 0
+      Behavior on opacity { NumberAnimation { duration: Style.duration(assistWindow.live ? 200 : 160); easing.type: Easing.OutCubic } }
+      onOpacityChanged: if (opacity === 0 && root.assist === null) { assistModel.clear(); root.assistView = null }
+
+      // Every zone that was on offer, all dimmed the same. The one being
+      // filled carries the accent border; nothing travels between zones, the
+      // border just changes colour. A zone fades away once a window fills it.
+      Repeater {
+        model: root.assistAllZones
+        Rectangle {
+          required property var modelData
+          readonly property bool open: {
+            var z = root.assistView ? root.assistView.zones : []
+            for (var i = 0; i < z.length; i++) if (z[i].zone === modelData.zone) return true
+            return false
+          }
+          readonly property bool current: open && root.assistView.zones[0].zone === modelData.zone
+          x: modelData.rect.x - assistWindow.ox + 6
+          y: modelData.rect.y - assistWindow.oy + 6
+          width: Math.max(0, modelData.rect.width - 12)
+          height: Math.max(0, modelData.rect.height - 12)
+          radius: Style.cornerRadius
+          color: Util.alpha(Commons.Color.background, current ? 0.96 : 0.80)
+          border.color: current ? Commons.Color.accent : Util.alpha(Commons.Color.foreground, 0.16)
+          border.width: 2
+          opacity: open ? 1 : 0
+          Behavior on opacity { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+          Behavior on color { ColorAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+          Behavior on border.color { ColorAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+        }
+      }
+
+      // The open windows, as tiles inside the zone being filled. They never
+      // move: when the zone changes they fade out, and fade in already in place.
+      Item {
+        id: tileLayer
+        anchors.fill: parent
+
+        SequentialAnimation {
+          id: tileSwap
+          NumberAnimation { target: tileLayer; property: "opacity"; to: 0; duration: Style.duration(80); easing.type: Easing.OutCubic }
+          ScriptAction { script: root.assistApplyTiles() }
+          NumberAnimation { target: tileLayer; property: "opacity"; to: 1; duration: Style.duration(160); easing.type: Easing.OutCubic }
+        }
+
+        Repeater {
+          model: assistModel
+          Rectangle {
+            id: tile
+            required property string address
+            required property string title
+            required property string appClass
+            required property real aspect
+            required property int index
+            readonly property var box: root.assistTiles[index] || ({ x: 0, y: 0, width: 0, height: 0 })
+            readonly property bool hot: root.assistHover === address
+            x: box.x - assistWindow.ox
+            y: box.y - assistWindow.oy
+            width: box.width
+            height: box.height
+            radius: Style.cornerRadius
+            // Solid, so nothing behind shows through, hovered or not.
+            color: hot ? Qt.tint(Commons.Color.popups.background, Util.alpha(Commons.Color.accent, 0.16)) : Commons.Color.popups.background
+            border.color: hot ? Commons.Color.accent : Util.alpha(Commons.Color.popups.text, 0.18)
+            border.width: hot ? 2 : 1
+            Behavior on color { ColorAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic } }
+            Behavior on border.color { ColorAnimation { duration: Style.duration(140); easing.type: Easing.OutCubic } }
+
+            // Header: icon and title, one size on every tile.
+            Image {
+              id: appIcon
+              anchors.left: parent.left
+              anchors.leftMargin: root.assistInner
+              y: Math.round((root.assistHeader - height) / 2)
+              width: Style.space(20)
+              height: width
+              sourceSize.width: width
+              sourceSize.height: height
+              source: root.iconFor(tile.appClass)
+              asynchronous: true
+            }
+            Text {
+              anchors.left: appIcon.right
+              anchors.leftMargin: Style.space(8)
+              anchors.right: parent.right
+              anchors.rightMargin: root.assistInner
+              anchors.verticalCenter: appIcon.verticalCenter
+              text: tile.title
+              textFormat: Text.PlainText
+              elide: Text.ElideRight
+              maximumLineCount: 1
+              color: Commons.Color.popups.text
+              font.family: Style.font.family
+              font.pixelSize: Style.font.title
+            }
+
+            // Picture of the window. The tile is shaped like the window, so
+            // the picture fills this box edge to edge: same margin left,
+            // right and bottom, and every picture starts right under its title.
+            Item {
+              id: shotArea
+              x: root.assistInner
+              y: root.assistHeader
+              width: tile.width - root.assistInner * 2
+              height: tile.height - root.assistHeader - root.assistInner
+              clip: true
+              Rectangle {
+                anchors.fill: parent
+                color: Util.alpha(Commons.Color.popups.text, 0.05)
+              }
+              ScreencopyView {
+                id: shot
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.top: parent.top
+                captureSource: root.toplevelFor(tile.address)
+                paintCursor: false
+                constraintSize: Qt.size(shotArea.width, shotArea.height)
+                opacity: hasContent ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+              }
+              // No picture available: show the app icon large instead.
+              Image {
+                anchors.centerIn: parent
+                visible: !shot.hasContent
+                width: Math.round(Math.min(shotArea.width, shotArea.height) * 0.4)
+                height: width
+                sourceSize.width: width
+                sourceSize.height: height
+                source: appIcon.source
+                asynchronous: true
+              }
+            }
+
+            MouseArea {
+              anchors.fill: parent
+              enabled: root.assist !== null && tileLayer.opacity > 0.5
+              hoverEnabled: true
+              acceptedButtons: Qt.LeftButton
+              cursorShape: Qt.PointingHandCursor
+              onEntered: { assistDwell.stop(); root.assistHover = tile.address }
+              onExited: if (root.assistHover === tile.address) root.assistHover = ""
+              onClicked: root.pickAssist(tile.address)
+            }
           }
         }
       }
