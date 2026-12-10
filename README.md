@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/demo.gif" alt="BassSnap demo: windows dragged to the left edge and the corners snap into place, then the top-edge layout picker places a window in the left third" width="100%">
+  <img src="docs/demo.gif" alt="BassSnap demo: a window dragged to the top-left corner snaps to that quarter, snap assist offers the other two windows for the remaining quarters and each click fills one, then the top-edge layout picker places a window in the left half" width="100%">
 </p>
 
 ## What it does
@@ -63,7 +63,9 @@ the whole screen. Nothing else brings them back, so you can click around the des
 **It gets the details right:**
 
 - Snapped windows stay clear of the bar and any other reserved edge.
-- Works per monitor, at any resolution and scale (tested on 4K).
+- Works at any resolution and scale (tested on 4K). Built to work per monitor, but so far
+  only tested with a single monitor; if something is off with two or more, please
+  [open an issue](https://github.com/iamMrBass/BassSnap/issues).
 - **Titlebars stay on screen.** Omarchy's floating windows have a titlebar above the
   window. BassSnap measures it and fits the window *and* its titlebar inside the zone,
   so nothing gets pushed off the top of the screen.

@@ -42,4 +42,8 @@ tests/stall/run.sh
   Don't start a `Process` for `hyprctl` anywhere else.
 - If you change the Hyprland add-on, build it against your Hyprland and run `tests/live.py`.
 - Add a line to `CHANGELOG.md` under an "Unreleased" heading.
+- If you change what the demo shows, re-record it: `python3 tools/record_demo.py` on the
+  desktop (uses empty workspace 9 for about 25 seconds and puts everything back), then
+  `python3 tools/make_demo_gif.py ~/Videos .` (needs ffmpeg, Pillow and cairosvg) writes
+  `docs/demo.gif`.
 - After editing the plugin in place, `omarchy restart shell` makes sure the new code is loaded.

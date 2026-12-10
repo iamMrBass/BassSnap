@@ -14,6 +14,10 @@ All notable changes to BassSnap. Versions follow [Semantic Versioning](https://s
 - Hover any other empty zone and the choices move there, so you decide which spot to fill.
 - `omarchy-shell mrbass.bassnap assistDismiss` and `assistPick <address>`.
 
+### Changed
+- README: new demo recording that shows snap assist, and a note that BassSnap has only been
+  tested with a single monitor so far.
+
 ### Fixed
 - Restore memory: the position a window had before it was snapped is now forgotten when
   that window closes. It used to stay until the shell restarted, and a new window that
