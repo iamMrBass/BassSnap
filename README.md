@@ -19,6 +19,10 @@
 </p>
 
 <p align="center">
+  <a href="https://plugins.omarchy.org/plugin.html?id=mrbass.bassnap"><img src="assets/bassnap-store-badge.svg" alt="Find BassSnap on the Omarchy plugin store" width="420"></a>
+</p>
+
+<p align="center">
   <img src="docs/demo.gif" alt="BassSnap demo: a window dragged to the top-left corner snaps to that quarter, snap assist offers the other two windows for the remaining quarters and each click fills one, then the top-edge layout picker places a window in the left half" width="100%">
 </p>
 
@@ -84,6 +88,9 @@ the whole screen. Nothing else brings them back, so you can click around the des
 </p>
 
 ## Install
+
+BassSnap is listed on the [Omarchy plugin store](https://plugins.omarchy.org/plugin.html?id=mrbass.bassnap), where you can
+copy the install command from its page. Or add it straight from here:
 
 **1. Add the plugin**
 

@@ -2,6 +2,12 @@
 
 All notable changes to BassSnap. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Changed
+- README: a button and a line under Install that link to BassSnap's page on the Omarchy
+  plugin store.
+
 ## [2.2.0] - 2026-12-10
 
 ### Added
